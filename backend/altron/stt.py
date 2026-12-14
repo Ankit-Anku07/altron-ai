@@ -1,0 +1,145 @@
+"""Speech to text on your own laptop with Whisper (faster-whisper). Hindi, English, Hinglish.
+
+The first run downloads the model once (~480 MB for 'small').
+"""
+import os
+import re
+import tempfile
+import threading
+
+from . import config
+
+_model = None
+_lock = threading.Lock()
+
+WAKE_RE = re.compile(r"\b(hey|hi|hello|ok|okay|he|hai|ए|हे|हाय)?[\s,]*(altron|ultron|alton|altran|al tron|all tron|"
+                     r"aultron|oltron|altrone|ऑल्ट्रॉन|आल्ट्रॉन|अल्ट्रॉन|अल्ट्रोन|ऑल्ट्रोन|आलट्रॉन)\b", re.I)
+SLEEP_RE = re.compile(r"\b(bye|goodbye|bye bye|बाय|अलविदा)[\s,]*(altron|ultron|alton|ऑल्ट्रॉन|आल्ट्रॉन|अल्ट्रॉन)?", re.I)
+
+
+def model():
+    global _model
+    with _lock:
+        if _model is None:
+            from faster_whisper import WhisperModel
+            _model = WhisperModel(config.WHISPER_MODEL, device="cpu", compute_type="int8",
+                                  cpu_threads=min(4, max(2, (os.cpu_count() or 4) // 2)))
+        return _model
+
+
+def ready():
+    return _model is not None
+
+
+def warm_up():
+    def go():
+        import numpy as np
+        m = model()
+        with _lock:
+            list(m.transcribe(np.zeros(16000, dtype="float32"), language="en", beam_size=1)[0])
+    threading.Thread(target=go, daemon=True).start()
+
+
+def transcribe_wake(audio_bytes, language="auto", suffix=".webm"):
+    """Wake-word check: skipped if one is already running, and only the first 4 seconds are used,
+    so background noise can't pile up work."""
+    if not _lock.acquire(blocking=False):
+        return {"text": "", "lang": "en", "skipped": True}
+    _lock.release()
+    return transcribe(audio_bytes, language, suffix, max_seconds=4)
+
+
+def transcribe(audio_bytes, language="auto", suffix=".webm", max_seconds=30):
+    """Returns {'text': str, 'lang': 'hi'|'en'}."""
+    from faster_whisper import decode_audio
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as f:
+        f.write(audio_bytes)
+        f.flush()
+        try:
+            audio = decode_audio(f.name)
+        except Exception:
+            return {"text": "", "lang": "en"}
+    if len(audio) < 16000 * 0.3:      # under 0.3 s: nothing said
+        return {"text": "", "lang": "en"}
+    audio = audio[: int(16000 * max_seconds)]
+    m = model()
+    with _lock:
+        def run(lang):
+            # A tiny hint with the name only: longer prompts get copied into the text.
+            s = config.settings()
+            name = (s.get("ai_name") or "Altron").strip()
+            prompt = {"hi": (s.get("ai_name_hi") or ("ऑल्ट्रॉन" if name.lower() == "altron" else name)) + "।",
+                      "en": name + "."}.get(lang)
+            return m.transcribe(audio, language=lang, beam_size=1, vad_filter=True, initial_prompt=prompt,
+                                condition_on_previous_text=False)
+        lang = language if language in ("hi", "en") else None
+        segs, info = run(lang)
+        if lang is None:
+            lang = info.language
+            if lang not in ("hi", "en"):
+                # Only choose between Hindi and English (stops Hindi coming out as Urdu script).
+                p = dict(info.all_language_probs or [])
+                hi = p.get("hi", 0) + p.get("ur", 0) + p.get("pa", 0) + p.get("ne", 0) + p.get("mr", 0)
+                lang = "hi" if hi > p.get("en", 0) else "en"
+                segs, info = run(lang)
+        text = _dedupe(" ".join(s.text.strip() for s in segs).strip())
+    # Whisper sometimes "hears" these in silence.
+    if re.fullmatch(r"(thank you\.?|thanks for watching!?|you|\.+|धन्यवाद।?|सब्सक्राइब.*)", text, re.I):
+        text = ""
+    return {"text": text, "lang": lang}
+
+
+def _dedupe(text):
+    """Whisper sometimes repeats a short command twice; keep one copy."""
+    words = text.split()
+    n = len(words)
+    for half in range(n // 2, 2, -1):
+        a, b = words[:half], words[half:half * 2]
+        same = sum(1 for x, y in zip(a, b) if x.strip(",.।") == y.strip(",.।"))
+        if len(b) == half and same >= half * 0.6:
+            return " ".join(words[:half] + words[half * 2:])
+    return text
+
+
+def _name_re():
+    """Wake/sleep words for a custom assistant name (Altron always works too)."""
+    s = config.settings()
+    names = [n for n in (s.get("ai_name"), s.get("ai_name_hi")) if n and n.strip().lower() != "altron"]
+    if not names:
+        return None
+    alts = []
+    for n in names:
+        n = n.strip()
+        alts.append(re.escape(n))
+        if re.fullmatch(r"[A-Za-z]+", n) and len(n) > 3:
+            alts.append(r"\s?".join(re.escape(c) for c in n))   # "jar vis", "j a r v i s"
+    return "(?:%s)" % "|".join(alts)
+
+
+# How Whisper often mishears a bare "Altron" (no "hey" in front): "All drawn", "Altrin", "Altrn",
+# "Aldron", "All trend", "बल्ट्रॉन". Only trusted at the very start of what was said, so ordinary
+# talk like "it's all drawn" doesn't wake it.
+FUZZY_WAKE_RE = re.compile(
+    r"^\W*(?:(?:hey|hi|hello|ok|okay|he|hai|ए|हे|हाय)[\s,]+)?"
+    r"((?:a|aa|aw|au|o|oh|u|e)ll?[\s-]?[td]\s?r(?:o|a|u|e|i|aw|ow|ou|oo)?n(?:e|d)?"
+    r"|al[\s-]?ton|all[\s-]?ten(?=\s*[,.!?।]|\s*$)"
+    r"|[अआऑओउबए]ल्?\s?[टड]्?र[ॉोाुेि]?ं?न)(?!\w)", re.I)
+
+
+def split_wake(text):
+    """('hey altron play music') -> (True, 'play music'). Returns (woke, rest)."""
+    m = WAKE_RE.search(text) or FUZZY_WAKE_RE.search(text)
+    nr = _name_re()
+    if not m and nr:
+        m = re.search(r"\b(hey|hi|hello|ok|okay|he|hai|ए|हे|हाय)?[\s,]*" + nr + r"(?!\w)", text, re.I)
+    if not m:
+        return False, text
+    rest = (text[:m.start()] + " " + text[m.end():]).strip(" ,.!?।")
+    return True, rest
+
+
+def is_sleep(text):
+    t = text.strip().lower()
+    nr = _name_re()
+    hit = SLEEP_RE.search(t) or (nr and re.search(r"\b(bye|goodbye|bye bye|बाय|अलविदा)[\s,]*" + nr, t, re.I))
+    return bool(hit) and len(t.split()) <= 5
