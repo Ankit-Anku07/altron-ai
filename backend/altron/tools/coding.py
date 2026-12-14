@@ -4,7 +4,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .. import config, llm, mac
+from .. import config, llm, osys
 from . import ToolError, S, B, tool
 
 SITE_SYSTEM = """You are a senior front-end developer. Build complete, polished, responsive static websites
@@ -110,7 +110,7 @@ def build_website(ctx, name, brief):
             text = llm.text_of(msg)
         write_files(folder, parse_files(text))
         problems = check_site(folder)
-    mac.open_target(str(folder / "index.html"))
+    osys.open_target(str(folder / "index.html"))
     note = " I fixed %d round(s) of problems." % rounds if rounds else " It passed my checks first time."
     if problems:
         note = " A few problems are left: " + "; ".join(problems[:3])
@@ -156,24 +156,24 @@ def vercel_deploy(ctx, folder):
         raise ToolError("Node.js isn't installed.")
     f = _site_folder(folder)
     ctx.status("Deploying to Vercel")
-    p = subprocess.run(["npx", "--yes", "vercel", "deploy", "--prod", "--yes"], cwd=f,
+    p = subprocess.run([osys.exe("npx"), "--yes", "vercel", "deploy", "--prod", "--yes"], cwd=f,
                        capture_output=True, text=True, timeout=400)
     urls = re.findall(r"https://[\w.-]+\.vercel\.app", p.stdout + p.stderr)
     if p.returncode != 0 or not urls:
         raise ToolError("Vercel said: %s\n(First time? Run 'npx vercel login' in Terminal.)"
                         % (p.stderr or p.stdout).strip()[-400:])
-    mac.open_target(urls[-1])
+    osys.open_target(urls[-1])
     return "Live at %s" % urls[-1]
 
 
-@tool("run_command", "Run a terminal (zsh) command on this Mac and get its output. Only when nothing "
-      "else fits.", {"command": S("The command"), "folder": S("Working folder, default home")}, ["command"],
+@tool("run_command", "Run a terminal (%s) command on this %s and get its output. Only when nothing "
+      "else fits." % (osys.SHELL_NAME, osys.MACHINE), {"command": S("The command"), "folder": S("Working folder, default home")}, ["command"],
       risk="shell", confirm_text=lambda a: "Run this command?\n%s" % a.get("command"))
 def run_command(ctx, command, folder=""):
     if not config.settings().get("allow_shell"):
         raise ToolError("Terminal commands are switched off. The person can turn on 'Terminal commands' in settings.")
     cwd = Path(folder).expanduser() if folder else Path.home()
-    p = subprocess.run(["/bin/zsh", "-lc", command], cwd=cwd, capture_output=True, text=True, timeout=180)
+    p = subprocess.run(osys.shell_cmd(command), cwd=cwd, capture_output=True, text=True, timeout=180)
     out = (p.stdout + ("\n" + p.stderr if p.stderr else "")).strip()
     return "exit %d\n%s" % (p.returncode, out[-6000:] or "(no output)")
 
@@ -235,8 +235,8 @@ def run_opencode(task, folder, ctx, title="Altron job"):
     import json as _json
     import time as _t
     if not shutil.which("opencode"):
-        raise ToolError("OpenCode isn't installed. Run: brew install opencode")
-    cmd = ["opencode", "run", "--standalone", "--auto", "--archived", "--format", "json", "--title", title[:60]]
+        raise ToolError("OpenCode isn't installed. Run: " + ("brew install opencode" if osys.IS_MAC else "npm install -g opencode-ai"))
+    cmd = [osys.exe("opencode"), "run", "--standalone", "--auto", "--archived", "--format", "json", "--title", title[:60]]
     model = opencode_model()
     offline = model.startswith("ollama/")
     if model:

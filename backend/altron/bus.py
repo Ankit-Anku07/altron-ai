@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 
-from . import mac
+from . import osys
 
 _loop = None
 _clients = set()
@@ -141,8 +141,8 @@ def speak(text, title="Altron"):
     if has_ui():
         emit("speak", text=text)
     else:
-        mac.notify(title, text)
-        mac.say(text)
+        osys.notify(title, text)
+        osys.say(text)
 
 
 class Ctx:

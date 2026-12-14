@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 
 import httpx
 
-from .. import config, mac
+from .. import config, osys
 from . import ToolError, S, N, tool
 
 WMO = {0: "clear sky", 1: "mostly clear", 2: "partly cloudy", 3: "cloudy", 45: "foggy", 48: "foggy",
@@ -65,12 +65,12 @@ def navigate(ctx, destination, origin="", mode="driving"):
               "travelmode": "two-wheeler" if mode == "two-wheeler" else mode}
     if origin:
         params["origin"] = origin
-    mac.open_target("https://www.google.com/maps/dir/?" + urllib.parse.urlencode(params))
+    osys.open_target("https://www.google.com/maps/dir/?" + urllib.parse.urlencode(params))
     return "Directions to %s are open in Google Maps." % destination
 
 
 @tool("map_search", "Show places on the map: 'cafes near me', an address, a landmark.",
       {"query": S("Place, address or 'X near me'")}, ["query"])
 def map_search(ctx, query):
-    mac.open_target("https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(query))
+    osys.open_target("https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(query))
     return "Showing %s on the map." % query

@@ -17,7 +17,7 @@ from collections import OrderedDict
 
 import httpx
 
-from . import azure, config, gemini_brain, kokoro, sarvam
+from . import azure, config, gemini_brain, kokoro, osys, sarvam
 
 MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"]
 API = "https://generativelanguage.googleapis.com/v1beta/models/%s:streamGenerateContent?alt=sse"
@@ -181,7 +181,14 @@ def presets():
             fb = "kokoro:" + v
         out.append({"id": "gem:" + k, "name": p["name"], "group": p["group"], "desc": p["desc"], "gender": p["gender"],
                     "provider": "gemini", "fallback": fb, "pitch": pitch, "rate": rate})
-    return out + sarvam.presets() + azure.presets()
+    out += sarvam.presets() + azure.presets()
+    if not osys.IS_MAC:     # the Mac's own voices don't exist here: stand in with Kokoro (or Piper)
+        for p in out:
+            if str(p.get("fallback", "")).startswith("mac:"):
+                male = p.get("gender") == "male" or re.match(r"mac:(Aman|Rishi)", p["fallback"])
+                p["fallback"] = "kokoro:" + ("am_michael" if male else "af_heart") if kokoro.installed() else \
+                    ("hi_IN-pratham-medium" if male else "hi_IN-priyamvada-medium")
+    return out
 
 
 def _prompt(p, text, rate):

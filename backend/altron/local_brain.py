@@ -14,7 +14,7 @@ import time
 
 import httpx
 
-from . import bus, config, tools
+from . import bus, config, osys, tools
 
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 MODEL = os.environ.get("ALTRON_LOCAL_MODEL", "qwen2.5:3b")
@@ -139,7 +139,7 @@ def _system():
     lang = {"hi": "Always reply in Hindi (Devanagari).", "en": "Always reply in English.",
             "hinglish": "Always reply in casual Hinglish in Roman letters (e.g. 'Haan yaar, ho gaya!'), never Devanagari."}.get(
         s["language"], "Reply in the same language the person used (Hindi in Devanagari, Hinglish, or English).")
-    return ("You are " + config.ai_name() + ", a voice assistant running fully offline on the person's Mac. You control the Mac with "
+    return ("You are " + config.ai_name() + ", a voice assistant running fully offline on the person's " + osys.MACHINE + ". You control it with "
             "tools. " + config.owner_note() + " Style: %s%s\n%s\n\n"
             "Answer ONLY with JSON: {\"actions\": [{\"tool\": name, \"args\": {...}}], \"reply\": text}.\n"
             "- If the person wants something DONE, list the tool calls in order in actions (several are fine) and "
@@ -220,10 +220,11 @@ def ensure_running():
     import subprocess
     if models():
         return True
-    exe = shutil.which("ollama") or ("/opt/homebrew/bin/ollama" if os.path.exists("/opt/homebrew/bin/ollama") else None)
+    from . import osys
+    exe = osys.ollama_exe()
     if not exe:
         return False
-    subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    osys.spawn([exe, "serve"])
     for _ in range(20):
         time.sleep(0.5)
         _state["t"] = 0
@@ -248,7 +249,8 @@ def ensure_coder():
         f.write("FROM %s\nPARAMETER num_ctx 16384\nPARAMETER temperature 0.2\n" % MODEL)
         path = f.name
     try:
-        subprocess.run(["ollama", "create", CODER.split(":")[0], "-f", path], capture_output=True, timeout=120)
+        from . import osys
+        subprocess.run([osys.ollama_exe() or "ollama", "create", CODER.split(":")[0], "-f", path], capture_output=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return None
     finally:

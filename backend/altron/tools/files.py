@@ -3,7 +3,7 @@ import datetime as dt
 import re
 from pathlib import Path
 
-from .. import config, mac
+from .. import config, osys
 from . import ToolError, S, A, B, tool
 
 SECTION = {"type": "object", "properties": {
@@ -27,7 +27,7 @@ def out_path(name, ext):
 def _finish(p, open_it):
     if open_it:
         try:
-            mac.open_target(str(p))
+            osys.open_target(str(p))
         except Exception:
             pass
     return "Saved %s and opened it." % p if open_it else "Saved %s." % p
@@ -162,25 +162,30 @@ def create_pdf(ctx, title, sections, open=True):
     return _finish(p, open)
 
 
-@tool("find_files", "Search this Mac for files by name or content (Spotlight).",
+@tool("find_files", "Search this computer for files by name" + (" or content (Spotlight)." if osys.IS_MAC else "."),
       {"query": S("Words to search for"), "kind": S("Optional: pdf, image, word, excel, ppt, folder")},
       ["query"])
 def find_files(ctx, query, kind=""):
     kinds = {"pdf": "kind:pdf", "image": "kind:image", "word": "kind:word", "excel": "kind:excel",
              "ppt": "kind:presentation", "folder": "kind:folder"}
+    if not osys.IS_MAC:
+        exts = {"pdf": (".pdf",), "image": (".jpg", ".jpeg", ".png", ".heic", ".gif", ".webp"),
+                "word": (".doc", ".docx"), "excel": (".xls", ".xlsx", ".csv"), "ppt": (".ppt", ".pptx")}.get(kind)
+        lines = osys.walk_find([Path.home()], query.split(), exts=exts, limit=12, seconds=10)
+        return "\n".join(lines) or "Nothing found for %s." % query
     q = query + (" " + kinds[kind] if kind in kinds else "")
-    out = mac.run(["mdfind", "-onlyin", str(Path.home()), q], timeout=20)
+    out = osys.run(["mdfind", "-onlyin", str(Path.home()), q], timeout=20)
     lines = [l for l in out.splitlines() if "/Library/" not in l and "/." not in l][:12]
     return "\n".join(lines) or "Nothing found for %s." % query
 
 
-@tool("open_file", "Open a file or folder with its default app, or show it in Finder.",
-      {"path": S("Full path"), "reveal": B("Show in Finder instead of opening")}, ["path"])
+@tool("open_file", "Open a file or folder with its default app, or show it in %s." % osys.FILE_MANAGER,
+      {"path": S("Full path"), "reveal": B("Show in %s instead of opening" % osys.FILE_MANAGER)}, ["path"])
 def open_file(ctx, path, reveal=False):
     p = Path(path).expanduser()
     if not p.exists():
         raise ToolError("No file at %s" % path)
-    mac.run(["open", "-R", str(p)] if reveal else ["open", str(p)])
+    osys.reveal(p) if reveal else osys.open_target(p)
     return "Opened %s." % p.name
 
 

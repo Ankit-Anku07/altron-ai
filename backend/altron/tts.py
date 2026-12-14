@@ -13,7 +13,7 @@ import time
 import warnings
 import wave
 
-from . import config, kokoro
+from . import config, kokoro, osys
 
 VOICES_DIR = config.DATA_DIR / "voices"
 _cache = {}
@@ -38,6 +38,8 @@ _mac = {"at": 0, "list": []}
 def mac_voices():
     """Apple's downloaded HD voices (Premium / Enhanced) for Indian English and Hindi.
     Browsers don't offer these, so Altron renders them on the Mac and plays them in the page."""
+    if not osys.IS_MAC:
+        return []
     if time.time() - _mac["at"] < 60:
         return _mac["list"]
     out = []

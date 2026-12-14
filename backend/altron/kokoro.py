@@ -160,3 +160,25 @@ def warm_up():
         synth("Hi.", "kokoro:af_heart")
     except Exception as e:
         _st["error"] = str(e)
+
+
+BASE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+
+
+def download():
+    """One-time download of the Kokoro model (~325 MB) and voices (~9 MB):  python -m altron.kokoro"""
+    import urllib.request
+    DIR.mkdir(parents=True, exist_ok=True)
+    for f in (MODEL, VOICES):
+        if f.exists():
+            print("Already have", f.name)
+            continue
+        print("Downloading", f.name, "...")
+        tmp = f.with_suffix(f.suffix + ".part")
+        urllib.request.urlretrieve(BASE_URL + f.name, tmp)
+        tmp.replace(f)
+    print("Kokoro voices are ready.")
+
+
+if __name__ == "__main__":
+    download()

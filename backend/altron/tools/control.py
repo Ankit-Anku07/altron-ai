@@ -5,12 +5,11 @@ pixels and we map them back to screen points before clicking.
 """
 import base64
 import io
-import subprocess
 import tempfile
 import time
 from pathlib import Path
 
-from .. import bus, config, mac
+from .. import bus, config, osys
 from . import ToolError, S, N, A, tool
 
 MAX_W = 1280
@@ -18,10 +17,7 @@ _last = {"scale": 1.0}
 
 
 def _gui():
-    import pyautogui
-    pyautogui.FAILSAFE = True   # slam the mouse into a corner to stop it
-    pyautogui.PAUSE = 0.05
-    return pyautogui
+    return osys.gui()
 
 
 def grab_screen(max_w=MAX_W):
@@ -29,10 +25,8 @@ def grab_screen(max_w=MAX_W):
     from PIL import Image
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "s.png"
-        p = subprocess.run(["screencapture", "-x", "-C", str(path)], capture_output=True)
-        if p.returncode != 0 or not path.exists():
-            raise ToolError("macOS blocked the screenshot. Allow Screen Recording for your Terminal in "
-                            "System Settings > Privacy & Security, then restart Altron.")
+        if not osys.screenshot(path) or not path.exists():
+            raise ToolError(osys.SCREEN_HELP)
         img = Image.open(path).convert("RGB")
     try:
         pts_w = _gui().size()[0]
@@ -95,22 +89,21 @@ def click(ctx, x, y, button="left", double=False):
 def type_text(ctx, text):
     _need_control()
     # Paste via the clipboard so Hindi and emoji type correctly.
-    old = subprocess.run(["pbpaste"], capture_output=True).stdout
-    subprocess.run(["pbcopy"], input=text.encode("utf-8"))
-    mac.keystroke("v", ["command"])
+    old = osys.clipboard_get()
+    osys.clipboard_set(text)
+    osys.keystroke("v", ["command"])          # Ctrl+V on Windows/Linux
     time.sleep(0.3)
-    subprocess.run(["pbcopy"], input=old)
+    osys.clipboard_set(old)
     return "Typed it."
 
 
-@tool("press_keys", "Press a key or shortcut, e.g. 'return', 'escape', 'cmd+t', 'cmd+shift+4', 'down'.",
+@tool("press_keys", "Press a key or shortcut, e.g. 'return', 'escape', 'cmd+t', 'cmd+shift+4', 'down'. "
+      "On Windows/Linux 'cmd' means Ctrl and 'opt' means Alt; use 'win' for the Windows key.",
       {"keys": S("Keys joined by +")}, ["keys"], risk="control")
 def press_keys(ctx, keys):
     _need_control()
     g = _gui()
-    names = {"cmd": "command", "ctrl": "ctrl", "opt": "option", "alt": "option", "enter": "return",
-             "esc": "escape"}
-    parts = [names.get(k.strip().lower(), k.strip().lower()) for k in keys.split("+")]
+    parts = [osys.key_name(k) for k in keys.split("+")]
     g.hotkey(*parts)
     time.sleep(0.3)
     return "Pressed %s." % keys
@@ -135,11 +128,11 @@ def media_key(ctx, key):
     return "Done."
 
 
-@tool("copy_file_to_clipboard", "Copy a file (like a photo) so it can be pasted into a chat with cmd+v.",
+@tool("copy_file_to_clipboard", "Copy a file (like a photo) so it can be pasted into a chat with %s." % osys.PASTE_KEYS,
       {"path": S("Full file path")}, ["path"])
 def copy_file_to_clipboard(ctx, path):
     p = Path(path).expanduser()
     if not p.exists():
         raise ToolError("No file at %s" % path)
-    mac.osa("set the clipboard to (POSIX file %s)" % mac.q(str(p)))
-    return "Copied %s. Paste it with cmd+v." % p.name
+    osys.copy_file_to_clipboard(p)
+    return "Copied %s. Paste it with %s." % (p.name, osys.PASTE_KEYS)

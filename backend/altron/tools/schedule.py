@@ -1,10 +1,11 @@
 """Alarms, timers, reminders (one-off or repeating), calendar events, scheduled routines."""
 import datetime as dt
+import re
 import threading
 import time
 import uuid
 
-from .. import bus, config, mac
+from .. import bus, config, osys
 from . import ToolError, S, N, tool
 
 FILE = "reminders.json"
@@ -134,11 +135,13 @@ def cancel_reminder(ctx, id):
     return "Cancelled."
 
 
-@tool("calendar_event", "Add an event to the Mac's Calendar app.",
+@tool("calendar_event", "Add an event to the calendar app" + (" (Mac Calendar)." if osys.IS_MAC else " (opens it to save)."),
       {"title": S("Title"), "start": S("ISO local start"), "minutes": N("Length, default 60"),
        "location": S("Optional place")}, ["title", "start"])
 def calendar_event(ctx, title, start, minutes=60, location=""):
     t = parse_when(start)
+    if not osys.IS_MAC:
+        return _ics_event(title, t, int(minutes), location)
     script = """
 set s to current date
 set year of s to %d
@@ -150,9 +153,27 @@ set seconds of s to 0
 tell application "Calendar"
   set cal to first calendar whose writable is true
   make new event at end of events of cal with properties {summary:%s, start date:s, end date:(s + %d * minutes), location:%s}
-end tell""" % (t.year, t.month, t.day, t.hour, t.minute, mac.q(title), int(minutes), mac.q(location))
-    mac.osa(script, timeout=30)
+end tell""" % (t.year, t.month, t.day, t.hour, t.minute, osys.q(title), int(minutes), osys.q(location))
+    osys.osa(script, timeout=30)
     return "Added \"%s\" to your calendar for %s." % (title, nice(t))
+
+
+def _ics_event(title, t, minutes, location):
+    """Windows/Linux: write a standard .ics file and open it; Outlook/Calendar shows it ready to save."""
+    def esc(x):
+        return str(x).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    fmt = "%Y%m%dT%H%M%S"
+    end = t + dt.timedelta(minutes=minutes)
+    body = "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Altron//EN", "BEGIN:VEVENT",
+                         "UID:%s@altron" % int(time.time() * 1000), "DTSTAMP:%s" % dt.datetime.now().strftime(fmt),
+                         "DTSTART:%s" % t.strftime(fmt), "DTEND:%s" % end.strftime(fmt), "SUMMARY:%s" % esc(title),
+                         "LOCATION:%s" % esc(location), "END:VEVENT", "END:VCALENDAR", ""])
+    folder = config.OUTPUT_DIR / "Calendar"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / ("%s %s.ics" % (t.strftime("%Y-%m-%d %H%M"), re.sub(r"[^\w\- ]+", "", title)[:40] or "event"))
+    path.write_text(body, "utf-8")
+    osys.open_target(path)
+    return "Opened \"%s\" for %s in your calendar app. Press Save there to add it." % (title, nice(t))
 
 
 # ---- the clock ---------------------------------------------------------------
@@ -168,8 +189,8 @@ def _fire(item):
     if bus.has_ui():
         bus.emit("alarm", kind=kind, text=msg, id=item["id"])
     else:
-        mac.notify("Altron", msg)
-        mac.say(msg)
+        osys.notify("Altron", msg)
+        osys.say(msg)
 
 
 def _tick():

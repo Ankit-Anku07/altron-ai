@@ -7,6 +7,8 @@
   const HINDI = /[ऀ-ॿ]/;
   let S = null; // server state
   const AI = () => (S?.settings.ai_name || "Altron").trim() || "Altron";
+  const MACHINE = () => S?.machine || "computer";      // "Mac", "PC" or "computer"
+  const IS_MAC = () => (S?.os || "macOS") === "macOS";
   const AI_HI = () => S?.settings.ai_name_hi || (AI().toLowerCase() === "altron" ? "ऑल्ट्रॉन" : AI());
 
   // ---------------------------------------------------------------- api
@@ -169,7 +171,7 @@
       h += names.length ? names.map((n) => `<div class="item"><div class="ic">👤</div><div class="tx"><div class="t1">${esc(n)}</div>
         <div class="t2">${esc(S.contacts[n].phone)}${S.contacts[n].aliases?.length ? " · " + S.contacts[n].aliases.map(esc).join(", ") : ""}</div></div>
         <button class="x" data-del-ct="${esc(n)}" aria-label="Delete">✕</button></div>`).join("") : "";
-      h += `<div class="tip">I also look in your Mac's Contacts app. Add a nickname: <b>“Save Mom's number as 98xxxxxxxx, also called Mummy”</b>.</div>`;
+      h += `<div class="tip">${IS_MAC() ? "I also look in your Mac's Contacts app. " : ""}Add a nickname: <b>“Save Mom's number as 98xxxxxxxx, also called Mummy”</b>.</div>`;
     }
     b.innerHTML = h;
   }
@@ -329,7 +331,7 @@
     const list = st.filter((v) => v.provider === "azure");
     if (az.configured && list.length) return `<div class="vstatus">Connected (${esc(az.region)}). Unlimited within Azure's free monthly allowance. <button class="linkbtn" id="azOff">Disconnect</button></div>
       <div class="vcards">${list.map((v) => vcard(v, mode, cur)).join("")}</div>`;
-    return `<div class="vstatus ${az.error ? "warn" : ""}">${az.error ? esc(az.error) + "<br>" : ""}To connect: sign in at portal.azure.com (free account) → Create a resource → <b>Speech</b> → pricing tier <b>Free F0</b>, region <b>Central India</b> → open it → <b>Keys and Endpoint</b> → copy <b>KEY 1</b> and paste it here. The key is checked with Azure, then saved only in backend/.env on this Mac.</div>
+    return `<div class="vstatus ${az.error ? "warn" : ""}">${az.error ? esc(az.error) + "<br>" : ""}To connect: sign in at portal.azure.com (free account) → Create a resource → <b>Speech</b> → pricing tier <b>Free F0</b>, region <b>Central India</b> → open it → <b>Keys and Endpoint</b> → copy <b>KEY 1</b> and paste it here. The key is checked with Azure, then saved only in backend/.env on this ${MACHINE()}.</div>
       <div class="azform"><input type="password" id="azKey" placeholder="Azure Speech key" autocomplete="off" spellcheck="false">
         <select id="azRegion">${["centralindia", "southindia", "westindia", "eastus", "westeurope", "southeastasia"].map((r) => `<option ${r === (az.region || "centralindia") ? "selected" : ""}>${r}</option>`).join("")}</select>
         <button class="btn primary" id="azConnect">Connect</button></div>`;
@@ -338,7 +340,7 @@
     const o = S.openai || {};
     if (o.configured) return `<div class="row"><div class="l"><b>ChatGPT</b><small>Connected · ${esc(o.model)}${o.error ? " — " + esc(o.error) : ""}. Paid per use from your OpenAI credit; check usage at platform.openai.com.</small></div>
         <button class="btn" id="oaOff">Disconnect</button></div>`;
-    return `<div class="row col"><div class="l"><b>ChatGPT (OpenAI)</b><small>Paid: add at least $5 credit at platform.openai.com → Settings → Billing, then API keys → “Create new secret key” and paste it here. It's checked with OpenAI, then saved only in backend/.env on this Mac.</small></div>
+    return `<div class="row col"><div class="l"><b>ChatGPT (OpenAI)</b><small>Paid: add at least $5 credit at platform.openai.com → Settings → Billing, then API keys → “Create new secret key” and paste it here. It's checked with OpenAI, then saved only in backend/.env on this ${MACHINE()}.</small></div>
         <div class="azform"><input type="password" id="oaKey" placeholder="OpenAI key (sk-...)" autocomplete="off" spellcheck="false"><button class="btn primary" id="oaConnect">Connect</button></div></div>`;
   }
   function sarvamUsage(u) {
@@ -359,7 +361,7 @@
     if (sv.configured && list.length) return `<div class="vstatus ${sv.error ? "warn" : ""}">${sv.error ? esc(sv.error) : "Connected. Uses your Sarvam credit; repeated lines are cached so they cost nothing."} <button class="linkbtn" id="svOff">Disconnect</button></div>
       ${sarvamUsage(sv.usage || {})}
       <div class="vcards">${list.map((v) => vcard(v, mode, cur)).join("")}</div>`;
-    return `<div class="vstatus">To connect: sign up at dashboard.sarvam.ai (free ₹100 credit) → <b>API Keys</b> → create a key and paste it here. It's checked with one tiny request, then saved only in backend/.env on this Mac.</div>
+    return `<div class="vstatus">To connect: sign up at dashboard.sarvam.ai (free ₹100 credit) → <b>API Keys</b> → create a key and paste it here. It's checked with one tiny request, then saved only in backend/.env on this ${MACHINE()}.</div>
       <div class="azform sv"><input type="password" id="svKey" placeholder="Sarvam API key" autocomplete="off" spellcheck="false"><button class="btn primary" id="svConnect">Connect</button></div>`;
   }
   function voiceSection() {
@@ -377,18 +379,18 @@
         ${mode !== "real" ? `<button class="btn primary vuse" id="useReal">Use real voice</button>` : ""}
       </div>`;
     const offline = `<div class="vpanel" ${view === "offline" ? "" : "hidden"}>
-        <div class="vstatus">Runs on this Mac with no internet and no limits. (When a real voice is unavailable, it uses its own matching offline stand-in instead, e.g. Arjun → Rishi.)</div>
+        <div class="vstatus">Runs on this ${MACHINE()} with no internet and no limits. (When a real voice is unavailable, it uses its own matching offline stand-in instead.)</div>
         <div class="row"><div class="l"><b>English voice</b><small>Default is Kiyara Premium.</small></div>
           <span class="voice-pick"><select id="voiceEn">${voiceOptions("en")}</select><button class="btn" data-test="en">Test</button></span></div>
         <div class="row"><div class="l"><b>Hindi voice</b><small>Used when the reply is in Hindi.</small></div>
           <span class="voice-pick"><select id="voiceHi">${voiceOptions("hi")}</select><button class="btn" data-test="hi">Test</button></span></div>
-        <div class="row"><div class="l"><b>Voice engine</b><small>For browser voices: the browser, or the Mac's own voices if the browser has none.</small></div>
-          <select id="ttsSel"><option value="browser">Browser</option><option value="mac">Mac voice</option></select></div>
+        <div class="row"><div class="l"><b>Voice engine</b><small>For browser voices: the browser, or the system's own voices if the browser has none.</small></div>
+          <select id="ttsSel"><option value="browser">Browser</option><option value="mac">System voice</option></select></div>
         <div class="row"><div class="l"><b>Pitch</b><small id="pitchNote">${voicePrefs.pitch ? voicePrefs.pitch.toFixed(2) : "Persona default"} · browser voices only</small></div>
           <input type="range" id="voicePitch" min="0.4" max="1.6" step="0.05" value="${voicePrefs.pitch || 1}"></div>
         ${mode !== "offline" ? `<button class="btn primary vuse" id="useOffline">Use offline voices</button>` : ""}
       </div>`;
-    return `<div class="vtabs" role="tablist">${tab("real", "Real voices", "Human-like · online")}${tab("offline", "Offline voices", "On this Mac · always work")}</div>
+    return `<div class="vtabs" role="tablist">${tab("real", "Real voices", "Human-like · online")}${tab("offline", "Offline voices", `On this ${MACHINE()} · always work`)}</div>
       ${real}${offline}
       <div class="row"><div class="l"><b>Speed</b><small id="rateNote">${voicePrefs.rate ? voicePrefs.rate.toFixed(2) + "×" : "Normal"}</small></div>
         <input type="range" id="voiceRate" min="0.6" max="1.6" step="0.05" value="${voicePrefs.rate || 1}"></div>

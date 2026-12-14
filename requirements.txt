@@ -1,9 +1,12 @@
 fastapi>=0.110
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9
+httpx>=0.27
 anthropic>=0.125.0
 faster-whisper>=1.1
 pyautogui>=0.9.54
+pyperclip>=1.8        # clipboard on Windows/Linux (typing Hindi and emoji)
+psutil>=5.9           # battery level on every system
 pillow>=10.0
 python-docx>=1.1
 openpyxl>=3.1
@@ -11,3 +14,4 @@ python-pptx>=0.6.23
 fpdf2>=2.7
 python-dotenv>=1.0
 piper-tts>=1.3        # neural Hindi voices, offline
+kokoro-onnx>=0.4      # natural offline voices (model: python -m altron.kokoro)

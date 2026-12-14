@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 
-from . import bus, config, gemini_brain, llm, local_brain, net, offline, openai_brain, tools
+from . import bus, config, gemini_brain, llm, local_brain, net, offline, openai_brain, osys, tools
 from .tools import memory as mem_tools
 from .tools import comms
 
@@ -57,8 +57,8 @@ def system_prompt(persona, recent=""):
         "Hinglish if they mixed Hindi and English, English if they spoke English.")
     contacts = ", ".join(comms.my_contacts().keys()) or "none yet"
     routines = ", ".join(mem_tools.macros().keys()) or "none yet"
-    text = """You are {ai_name}, a real-time voice assistant that lives on the person's Mac laptop and can operate it
-through tools: apps, browser, screen (see, click, type, scroll), camera, calls/SMS via their iPhone, WhatsApp,
+    text = """You are {ai_name}, a real-time voice assistant that lives on the person's {machine} and can operate it
+through tools: apps, browser, screen (see, click, type, scroll), camera, calls{sms}, WhatsApp,
 music, alarms and reminders, documents, websites and code, live web info, maps, smart home, memory and routines.
 
 PERSONALITY: {style}{unfiltered}
@@ -101,6 +101,8 @@ Saved contacts: {contacts}
 Saved routines: {routines}
 Home city: {city}
 {recent}""".format(style=PERSONA_STYLE.get(persona, PERSONA_STYLE["professional"]), lang=lang, ai_name=config.ai_name(), unfiltered=unfiltered_note(),
+                    machine="Mac laptop" if osys.IS_MAC else "Windows PC" if osys.IS_WIN else "Linux computer",
+                    sms="/SMS via their iPhone" if osys.IS_MAC else " via Phone Link" if osys.IS_WIN else "",
                     memory=mem_tools.memory_text(), owner=config.owner_note(), name=s.get("user_name") or "not told yet",
                     about=("\nFrom their about-me note:\n" + mem_tools.about_me()) if mem_tools.about_me() else "",
                     contacts=contacts, routines=routines,
@@ -489,8 +491,7 @@ def start_opencode_job(task, folder, name):
             job.update(state="done", result=text)
             index = next(iter(sorted(_P(folder).rglob("index.html"))), None)
             if index and "node_modules" not in str(index):
-                from . import mac
-                mac.open_target(str(index))
+                osys.open_target(str(index))
             first = re.split(r"(?<=[.!?])\s", text.strip())[0][:200] if text.strip() else "It's finished."
             bus.speak("The coding job %s is done. %s" % (name, first))
         except Exception as e:

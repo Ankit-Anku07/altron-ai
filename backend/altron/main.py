@@ -1,4 +1,4 @@
-"""Altron's local server. Only reachable from this Mac.
+"""Altron's local server. Only reachable from this computer.
 
 Security: binds to 127.0.0.1, checks the Host and Origin headers (stops other
 websites and DNS-rebinding tricks), and every API call needs a random token
@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import azure, brain, bus, config, gemini_brain, kokoro, llm, local_brain, mac, net, openai_brain, sarvam, stt, studio, tools, tts
+from . import azure, brain, bus, config, gemini_brain, kokoro, llm, local_brain, net, osys, openai_brain, sarvam, stt, studio, tools, tts
 from .tools import comms, memory as mem_tools, schedule
 
 PORT = int(os.environ.get("ALTRON_PORT", "8765"))
@@ -85,6 +85,7 @@ def _state():
         "studio_ready": studio.available(),
         "studio_status": studio.status(),
         "azure": azure.status(),
+        "os": osys.OS_NAME, "machine": osys.MACHINE,
         "sarvam": sarvam.status(),
         "voice_usage": _voice_usage(),
         "kokoro": kokoro.installed(),
@@ -181,12 +182,8 @@ def _weather_now():
 
 
 def _battery():
-    import re
-    out = mac.run(["pmset", "-g", "batt"]) or ""
-    m = re.search(r"(\d+)%;\s*([^;]+);", out)
-    if not m:
-        return None
-    return {"pct": int(m.group(1)), "charging": m.group(2).strip() in ("charging", "charged", "finishing charge") or "AC Power" in out}
+    b = osys.battery()
+    return {"pct": b["pct"], "charging": b["charging"]} if b else None
 
 
 @app.get("/api/glance")
@@ -299,7 +296,7 @@ def say(payload: dict = Body(...)):
         rate = min(2.0, max(0.5, float(payload.get("rate") or 1))) * 180
     except (TypeError, ValueError):
         rate = None
-    mac.say(str(payload.get("text", ""))[:600], voice, rate)
+    osys.say(str(payload.get("text", ""))[:600], voice, rate)
     return {"ok": True}
 
 
