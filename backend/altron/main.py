@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import azure, brain, bus, config, gemini_brain, kokoro, llm, local_brain, net, nvidia_brain, osys, openai_brain, sarvam, stt, studio, tools, tts
-from .tools import comms, learning, memory as mem_tools, schedule
+from .tools import comms, friends, learning, memory as mem_tools, schedule, skills as skills_tools
 from . import selfdev
 
 PORT = int(os.environ.get("ALTRON_PORT", "8765"))
@@ -83,6 +83,7 @@ def _state():
         "selfdev_blocked": selfdev.ready_check(),
         "selfdev_last": config.load_json("selfdev/last_update.json", None),
         "routines": mem_tools.macros(),
+        "skills": skills_tools.public(),
         "contacts": comms.my_contacts(),
         "watchlist": config.load_json("watchlist.json", []),
         "jobs": sorted(brain.JOBS.values(), key=lambda j: -j["started"])[:10],
@@ -97,7 +98,20 @@ def _state():
         "sarvam": sarvam.status(),
         "voice_usage": _voice_usage(),
         "kokoro": kokoro.installed(),
+        "friends": friends.public(),
     }
+
+
+@app.post("/api/friends")
+def friends_update(payload: dict = Body(...)):
+    """Zoro calls: the page reports requests, messages and calls here; they're kept in data/friends.json."""
+    if payload.get("action") == "notify":      # an incoming call or message while the page is in the background
+        osys.notify(str(payload.get("title") or "Zoro")[:60], str(payload.get("text") or "")[:200])
+        return {"ok": True}
+    try:
+        return friends.act(payload)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/state")
@@ -135,8 +149,10 @@ async def hear(audio: UploadFile = File(...), mode: str = Form("command")):
     if len(data) > 15_000_000:
         raise HTTPException(413, "Audio too long")
     lang = config.settings().get("language", "auto")
-    if lang not in ("hi", "en"):
-        lang = "auto"          # Hinglish: let Whisper hear both
+    if lang == "hinglish":
+        lang = "hinglish"      # Hinglish: hear both, but lean Hindi when it's close
+    elif lang not in ("hi", "en"):
+        lang = "auto"
     suffix = ".wav" if "wav" in (audio.content_type or "") else (".mp4" if "mp4" in (audio.content_type or "") else ".webm")
     fn = stt.transcribe_wake if mode == "wake" else stt.transcribe
     r = await run_in_threadpool(fn, data, lang, suffix)
@@ -393,6 +409,16 @@ def snooze(payload: dict = Body(...)):
     minutes = max(1, min(60, int(payload.get("minutes", 5))))
     label = str(payload.get("label", "Alarm"))[:100]
     schedule.add_item("alarm", label, dt.datetime.now() + dt.timedelta(minutes=minutes))
+    return _state()
+
+
+@app.delete("/api/skills/{name}")
+def delete_skill(name: str):
+    try:
+        skills_tools.remove(name)
+    except Exception as e:
+        raise HTTPException(404, str(e))
+    brain.reset()
     return _state()
 
 

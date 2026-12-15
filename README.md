@@ -163,6 +163,30 @@ Things to try:
 - "Switch to Venom" · "Use your other voice" · "Watch my screen and commentate"
 - "Volume 30" · "Dark mode on" · "Battery?" · "Lock the laptop" · "Turn off the bedroom light" (Home Assistant)
 
+- "Seekho: study mode matlab lofi chalao aur 25 minute ka timer lagao" · "Study mode" · "Ye padh ke seekho: github.com/…"
+- "Rahul ko call karo" · "Rahul ko message bhejo ki main late hoon" · "Call kaat do"
+
+## Zoro-to-Zoro calls
+
+Friends who also run Zoro can call and text each other. Open the phone button in the top bar: your
+permanent call key (`ZR-XXXX-XXXX-XXXX`) is in Settings there. Share it, or paste a friend's key under **Add** to send a
+friend request. Voice and texts go straight between the two laptops over WebRTC (encrypted); the free
+[PeerJS](https://peerjs.com) server only introduces them. Both apps must be open. Some strict networks block
+direct calls. Set `ALTRON_CALL_SERVER` to use your own PeerJS server.
+
+## Skills
+
+Zoro can learn skills: teach one out loud, give it a link or GitHub repo to learn from, or write one yourself.
+Each skill is a plain file, `~/Documents/Zoro/Skills/<name>/SKILL.md`, with a short header (name, description,
+when to use it) and the steps. Zoro sees the list in every chat and follows a skill when a request matches.
+
+## Themes
+
+Settings → Display → Theme: Aurora, Galaxy, Liquid (Iridescence) or Classic glow. The animated backgrounds are
+ported from [React Bits](https://github.com/DavidHDev/react-bits) by David Haz (MIT + Commons Clause, see
+`backend/static/vendor/react-bits.LICENSE`). **Auto-hide** (same place) folds the sidebar into a rail and fades the
+top bar when you leave the screen alone.
+
 ## Safety
 
 - The server only listens on `127.0.0.1`. Every request needs a secret token that changes each launch, and
@@ -175,7 +199,8 @@ Things to try:
 
 - Your files: `~/Documents/Zoro` (Documents, Research, sites, and **Brain**, your notes folder. Zoro reads
   `Brain/about-me.md` at the start of every chat.)
-- Memory, routines, contacts and alarms: `altron-ai/data/` (JSON files, kept out of git).
+- Memory, routines, contacts, alarms and Zoro friends/chats: `altron-ai/data/` (JSON files, kept out of git).
+- Skills: `~/Documents/Zoro/Skills`.
 
 ## What it can't do on a laptop
 

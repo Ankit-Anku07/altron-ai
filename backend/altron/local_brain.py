@@ -218,7 +218,11 @@ def handle(text, ctx=None):
 
 def _lessons():
     from .tools import learning
-    return " | ".join(x["lesson"] for x in learning.lessons()[-15:]) or "none yet"
+    from .tools import skills
+    sk = skills.all_skills()
+    note = (" || Skills you learned (when one matches, add a use_skill action first): "
+            + "; ".join("%s = %s" % (x["name"], x["description"][:70]) for x in sk[:15])) if sk else ""
+    return (" | ".join(x["lesson"] for x in learning.lessons()[-15:]) or "none yet") + note
 
 
 def ensure_running():

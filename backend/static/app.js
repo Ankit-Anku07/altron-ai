@@ -5,6 +5,13 @@
   const TOKEN = window.ALTRON_TOKEN;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const HINDI = /[ऀ-ॿ]/;
+  // Roman Hinglish ("Haan yaar, ho gaya") should be spoken by a Hindi/Hinglish voice, not an English one.
+  const HINGLISH_WORDS = new Set(("haan nahi nahin kya kyu kyun kyon hai hain hoon hu ho hoga hogi gaya gayi gaye diya di kar karo karna kiya karunga karungi " +
+    "kardo karke raha rahi rahe tha thi mera meri mere tera teri tere tumhara tumhari aap aapka aapki tum mujhe tujhe humko apna apni yaar bhai acha accha " +
+    "achha theek thik chalo abhi kal aaj bahut bohot kuch sab koi aur lekin bhi toh wala wali dekho batao bolo suno chahiye sakta sakti sakte jaldi bas " +
+    "matlab hua hui samajh samjha samjhi pata nahi chal raha chalao bajao lagao bata bolna dena lena jao aao karenge milega mil gaya haa ji").split(" "));
+  const looksHinglish = (t) => { const w = String(t).toLowerCase().match(/[a-z]+/g) || []; if (!w.length) return false; const n = w.filter((x) => HINGLISH_WORDS.has(x)).length; return n >= Math.max(1, Math.floor(w.length / 6)); };
+  const speaksHindi = (t) => HINDI.test(t) || looksHinglish(t);
   let S = null; // server state
   const AI = () => (S?.settings.ai_name || "Zoro").trim() || "Zoro";
   const MACHINE = () => S?.machine || "computer";      // "Mac", "PC" or "computer"
@@ -126,7 +133,7 @@
     paintMute(); paintName(); paintUnc();
     voiceUsage = S.voice_usage || voiceUsage; paintVoiceMeter();
     paintClock();
-    renderTab();
+    renderTab(); renderCalls(); startPeer();
     if (!$("#drawer").hidden && !$("#drawer").contains(document.activeElement)) renderSettings();   // don't wipe what's being typed
   }
 
@@ -158,7 +165,7 @@
 
   const TAB_INFO = {
     today: ["Today", "Alarms, reminders and jobs"], memory: ["Memory", "What I know about you"],
-    routines: ["Routines", "One phrase, many actions"], people: ["People", "Contacts and nicknames"],
+    routines: ["Routines & skills", "What I can do for you"], people: ["People", "Contacts and nicknames"],
   };
   function renderTab() {
     $("#sideTitle").textContent = TAB_INFO[tab][0]; $("#sideSub").textContent = TAB_INFO[tab][1];
@@ -197,6 +204,12 @@
         <button class="run" data-run="${esc(n)}">Run</button><button class="x" data-del-rt="${esc(n)}" aria-label="Delete">✕</button></div>`).join("")
         : "";
       h += `<div class="tip">Teach one: <b>“Save my morning routine: tell me the weather, read the news, play lofi on YouTube”</b>. Then say <b>“Run my morning routine”</b>, or schedule it: <b>“Run it every weekday at 8”</b>.</div>`;
+      const sk = S.skills || [];
+      h += `<div class="sec-title">Skills I learned</div>`;
+      h += sk.map((k) => `<div class="item"><div class="ic">🎓</div><div class="tx"><div class="t1">${esc(k.name)}</div>
+        <div class="t2" title="${esc(k.source)}">${esc(k.description || k.when || "")}${/^https?:/.test(k.source) ? " · from a link" : ""}</div></div>
+        <button class="x" data-del-skill="${esc(k.slug)}" aria-label="Forget skill">✕</button></div>`).join("");
+      h += `<div class="tip">Teach me: <b>“Seekho: study mode matlab lofi chalao aur 25 minute ka timer lagao”</b>, or give a link: <b>“Ye padh ke seekho: github.com/…”</b>. Skills are files in <b>${esc(S.output_dir)}/Skills</b> you can edit too.</div>`;
     } else {
       const names = Object.keys(S.contacts);
       h += `<div class="sec-title">People</div>`;
@@ -205,14 +218,18 @@
         <button class="x" data-del-ct="${esc(n)}" aria-label="Delete">✕</button></div>`).join("") : "";
       h += `<div class="tip">${IS_MAC() ? "I also look in your Mac's Contacts app. " : ""}Add a nickname: <b>“Save Mom's number as 98xxxxxxxx, also called Mummy”</b>.</div>`;
     }
+    const keep = {}, focus = document.activeElement?.id;   // re-rendering mustn't wipe what's being typed
     b.innerHTML = h;
+    for (const [id, v] of Object.entries(keep)) { const el = $("#" + id); if (el) el.value = v; }
+    if (focus && b.querySelector("#" + focus)) { const el = $("#" + focus); el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); }
   }
   $("#tabBody").addEventListener("click", async (e) => {
-    const t = e.target.closest("button"); if (!t) return;
+    const t = e.target.closest("button"); if (!t || t.dataset.c) return;   // data-c: the Calls tab handles it
     try {
       if (t.dataset.delRem) S = await api("/api/reminders/" + encodeURIComponent(t.dataset.delRem), { method: "DELETE" });
       if (t.dataset.delMem) S = await api("/api/memory/" + encodeURIComponent(t.dataset.delMem), { method: "DELETE" });
       if (t.dataset.delRt) S = await api("/api/routines/" + encodeURIComponent(t.dataset.delRt), { method: "DELETE" });
+      if (t.dataset.delSkill) { S = await api("/api/skills/" + encodeURIComponent(t.dataset.delSkill), { method: "DELETE" }); toast("Skill forgotten (kept in Skills/.removed)"); }
       if (t.dataset.delCt) S = await api("/api/contacts/" + encodeURIComponent(t.dataset.delCt), { method: "DELETE" });
       if (t.dataset.delLesson) { await api("/api/lessons", { body: { delete: t.dataset.delLesson } }); await refresh(); }
       if (t.id === "lessonAdd") { await addLessonTyped(); return; }
@@ -269,16 +286,41 @@
     on("#teleWake", wakeOn && !micMuted, micMuted ? "Mic off" : wakeOn ? "Wake on" : "Wake off");
   }
   // ---- Gemini-style shell: collapsible sidebar, greeting screen until the chat starts
-  function setSidebar(collapsed) {
-    document.body.classList.toggle("sb-collapsed", collapsed);
-    localStorage.setItem("altron_sb", collapsed ? "1" : "0");
-    $("#sbToggle").title = collapsed ? "Expand menu" : "Collapse menu";
+  // Auto-hide (default): the sidebar is a slim rail that slides open while the mouse is on it,
+  // and the top bar's extras fade out when you leave the screen alone. The menu button pins the sidebar open.
+  let screenAutoHide = localStorage.getItem("zoro_autohide") !== "0";
+  // ---- themes (themes.js): animated backgrounds ported from React Bits
+  let themeName = localStorage.getItem("zoro_theme") || "aurora";
+  function applyTheme(name, say) {
+    const ok = window.setZoroTheme ? window.setZoroTheme(name) : false;
+    themeName = ok ? name : "classic";
+    localStorage.setItem("zoro_theme", themeName);
+    if (say) toast(ok ? "Theme: " + ({ classic: "Classic glow", aurora: "Aurora", galaxy: "Galaxy", liquid: "Liquid" }[themeName] || themeName) : "This browser can't show animated themes, so Classic is on");
   }
-  setSidebar(localStorage.getItem("altron_sb") === "1");
+  applyTheme(themeName);
+  function setSidebar(pinned) {
+    document.body.classList.toggle("sb-auto", !pinned);
+    document.body.classList.remove("sb-collapsed");
+    localStorage.setItem("zoro_sb_pinned", pinned ? "1" : "0");
+    $("#sbToggle").title = pinned ? "Auto-hide the menu" : "Keep the menu open";
+  }
+  setSidebar(!screenAutoHide || localStorage.getItem("zoro_sb_pinned") === "1");
   $("#sbToggle").addEventListener("click", () => {
     if (window.innerWidth <= 900) { document.body.classList.remove("sb-open"); return; }
-    setSidebar(!document.body.classList.contains("sb-collapsed"));
+    setSidebar(document.body.classList.contains("sb-auto"));
   });
+  let idleT = null;
+  function wake() {
+    document.body.classList.remove("idle");
+    clearTimeout(idleT);
+    if (screenAutoHide) idleT = setTimeout(() => { if (!document.querySelector(".sidebar:hover, .topbar:hover, .call-pop:not([hidden])")) document.body.classList.add("idle"); else wake(); }, 8000);
+  }
+  ["pointermove", "pointerdown", "keydown", "wheel"].forEach((ev) => addEventListener(ev, wake, { passive: true }));
+  wake();
+  function setAutoHide(on) {
+    screenAutoHide = on; localStorage.setItem("zoro_autohide", on ? "1" : "0");
+    setSidebar(!on); wake();
+  }
   $("#sbOpen").addEventListener("click", () => document.body.classList.add("sb-open"));
   $("#sbScrim").addEventListener("click", () => document.body.classList.remove("sb-open"));
   // the hologram sits big above the greeting, then shrinks next to the input once you chat
@@ -337,12 +379,12 @@
 
   // ---------------------------------------------------------------- chips
   const CHIPS = [
-    "Look at my screen", "What's today's news?", "Play some Arijit Singh", "Set an alarm for 7 AM",
-    "Explain Pythagoras on the board", "मौसम कैसा है?", "Read my notifications", "Make a resume in Word",
-    "Run my morning routine", "Use your other voice",
+    "What's today's news?", "Play some Arijit Singh", "Set an alarm for 7 AM", "मौसम कैसा है?",
+    "Look at my screen", "Mera morning routine chalao",
   ];
   $("#chips").innerHTML = CHIPS.map((c) => `<button class="chip">${esc(c)}</button>`).join("");
-  $("#chips").addEventListener("click", (e) => { const c = e.target.closest(".chip"); if (c) ask(c.textContent, false); });
+  $("#chips").addEventListener("mousedown", (e) => e.preventDefault());   // keep the input focused, or the chips vanish before the click
+  $("#chips").addEventListener("click", (e) => { const c = e.target.closest(".chip"); if (c) { $("#askInput").blur(); ask(c.textContent, false); } });
 
   // ---------------------------------------------------------------- settings drawer
   function sw(key, label, note, warn) {
@@ -514,6 +556,11 @@
     if (S.voice_usage) { voiceUsage = S.voice_usage; paintVoiceMeter(); }   // fresh numbers after connect / set balance
     const s = S.settings;
     $("#drawerBody").innerHTML = `
+      <div class="sec-title">Display</div>
+      <div class="row"><div class="l"><b>Theme</b><small>The animated background. Colours follow the personality (Companion, Professional, Venom).</small></div>
+        <select id="themeSel">${(window.ZORO_THEMES || ["classic"]).map((t) => `<option value="${t}" ${t === themeName ? "selected" : ""}>${{ classic: "Classic glow", aurora: "Aurora", galaxy: "Galaxy", liquid: "Liquid (Iridescence)" }[t] || t}</option>`).join("")}</select></div>
+      <div class="row"><div class="l"><b>Auto-hide</b><small>The menu opens when you point at it, and the top bar fades when you leave the screen alone.</small></div>
+        <label class="switch"><input type="checkbox" id="autoHideSw" ${screenAutoHide ? "checked" : ""} aria-label="Auto-hide"><span></span></label></div>
       <div class="sec-title">Abilities</div>
       ${sw("allow_screen_control", "Screen control", "Lets " + AI() + " click, type and scroll in other apps. Needs Accessibility permission.")}
       ${sw("allow_shell", "Terminal commands", "Lets " + AI() + " run commands. It still asks before every one.", true)}
@@ -564,6 +611,8 @@
   $("#drawerBody").addEventListener("change", async (e) => {
     const t = e.target;
     if (t.id === "azKey" || t.id === "azRegion" || t.id === "oaKey" || t.id === "svKey" || t.id === "svBal" || t.id === "sdReq") return;
+    if (t.id === "themeSel") { applyTheme(t.value, true); return; }
+    if (t.id === "autoHideSw") { setAutoHide(t.checked); toast(t.checked ? "Auto-hide on" : "Auto-hide off"); return; }
     if (t.id === "ttsSel") { ttsEngine = t.value; localStorage.setItem("altron_tts", ttsEngine); return; }
     if (t.id === "voiceEn" || t.id === "voiceHi") {
       voicePrefs[t.id === "voiceEn" ? "en" : "hi"] = t.value; voicePrefs.mode = "offline"; saveVoicePrefs();
@@ -794,6 +843,7 @@
   // If the Mac voice fails once (busy, restarting), use the browser voice for a minute, then go back:
   // never switch voices for the rest of the session over one hiccup.
   let curAudio = null, neuralBrokenUntil = 0;
+  function neuralBroken() { return Date.now() < neuralBrokenUntil; }   // offline (Kokoro/Piper) voices failed recently
   async function piperSay(text, id, rate, gen, pitch = 1) {
     const get = (s) => fetch("/api/tts", { method: "POST", headers: { "X-Altron-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ text: s, voice: id, rate }) })
       .then((r) => (r.ok ? r.blob() : null)).catch(() => null);
@@ -885,7 +935,11 @@
   function studioUtter(text, studio, rate, gen) {
     text = cleanForSpeech(text);
     if (!text) return Promise.resolve();
-    const standIn = () => piperSay(text, studio.fallback, (rate * studio.rate) / studio.pitch, gen, studio.pitch);
+    // Offline stand-in: Hinglish/Hindi goes to the matching offline Hinglish character voice (Kokoro), English to the Mac voice.
+    const hing = speaksHindi(text) && !neuralBroken() && (S?.neural_voices || []).some((v) => v.id === "kokoro:x_zoro");
+    const female = /kiyara|lekha|female|veena|isha/i.test(studio.fallback + " " + (studio.gender || ""));
+    const standIn = () => hing ? piperSay(text, female ? "kokoro:x_nyra" : "kokoro:x_zoro", rate * studio.rate, gen)
+                               : piperSay(text, studio.fallback, (rate * studio.rate) / studio.pitch, gen, studio.pitch);
     if (Date.now() < downUntil(studio.provider)) return standIn().finally(paintVoiceMeter);
     return studioSay(text, studio, rate, gen).then((ok) => {
       refreshVoiceMeter();
@@ -898,7 +952,7 @@
   function utter(text, gen, forceOffline) {
     text = cleanForSpeech(text);
     if (!text) return Promise.resolve();
-    const lang = HINDI.test(text) ? "hi" : "en";
+    const lang = speaksHindi(text) ? "hi" : "en";
     const { v, p, name, piper, studio } = pickVoice(lang, forceOffline);
     if (studio) return studioUtter(text, studio, p.rate, gen);
     if (piper) return piperSay(text, piper, p.rate, gen).then((ok) => { if (ok === false && gen === speechGen) { neuralBrokenUntil = Date.now() + 60000; return utter(text, gen, forceOffline); } });
@@ -924,7 +978,7 @@
       speechSynthesis.speak(u);
     })), Promise.resolve());
   }
-  function speak(text) { if (!isActive || (S && !S.settings.speak_replies)) return Promise.resolve(); return enqueue((gen) => utter(text, gen)); }
+  function speak(text) { if (!isActive || inCall || (S && !S.settings.speak_replies)) return Promise.resolve(); return enqueue((gen) => utter(text, gen)); }
   function stopSpeaking() {
     speechGen++;
     if (curAudio) { try { curAudio.pause(); } catch (_) {} curAudio = null; }
@@ -977,6 +1031,7 @@
   let ctx = null, stream = null, proc = null, level = 0, floor = 0.006;
   let hearing = false;
   let capturing = false, manual = false, held = false, seg = [], pre = [], loud = 0, silentMs = 0, segMs = 0;
+  let inCall = false;   // on a Zoro call: Zoro neither listens nor speaks
   const FRAME = 2048;
   async function startMic() {
     if (micMuted) { toast("The mic is muted. Press the mic-off button (or N) to let " + AI() + " listen.", 3500); return false; }
@@ -1022,7 +1077,7 @@
   function frameMs() { return (FRAME / (ctx?.sampleRate || 48000)) * 1000; }
 
   function listeningAllowed() {
-    if (!isActive || micMuted) return false;
+    if (!isActive || micMuted || inCall) return false;
     if (held || manual) return true;
     if (state === "sleeping" || state === "listening") return true;
     if (state === "speaking" && S?.settings.voice_interrupt) return true;
@@ -1275,8 +1330,8 @@
     isActive = on;
     document.body.classList.toggle("inactive", !on);
     $("#otherTab").hidden = on;
-    if (!on) { stopSpeaking(); if (capturing) { capturing = false; seg = []; } manual = false; held = false; setState("idle"); }
-    else if (wakeOn && state === "idle") setState("sleeping");
+    if (!on) { stopSpeaking(); if (capturing) { capturing = false; seg = []; } manual = false; held = false; setState("idle"); stopPeer(); }
+    else { startPeer(); if (wakeOn && state === "idle") setState("sleeping"); }
   }
   function claimTab() { if (!isActive) { send({ type: "claim" }); setActive(true); } }
   ["pointerdown", "keydown"].forEach((t) => window.addEventListener(t, claimTab, true));
@@ -1303,6 +1358,9 @@
         case "alarm": showAlarm(ev); addMsg("sys", ev.text); refresh(); break;
         case "board": openBoard(ev); break;
         case "persona": setPersona(ev.persona, false); break;
+        case "zoro_call": if (isActive) startCall(ev.key, ev.name); break;
+        case "zoro_message": if (isActive) sendMessage(ev.key, ev.text).then(() => toast(`💬 Sent to ${ev.name}`)); break;
+        case "zoro_hangup": if (isActive) hangUp(); break;
         case "sleep": sleepAfterSpeech = true; break;
         case "watching": toast(ev.on ? "👁 Watching your screen — say “stop watching”" : "Stopped watching"); break;
         case "reminders_changed": case "memory_changed": case "macros_changed": case "jobs_changed": refresh(); break;
@@ -2005,6 +2063,492 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+
+  // ---------------------------------------------------------------- Zoro calls (friends who also run Zoro)
+  // Every install has a permanent secret key (ZR-XXXX-XXXX-XXXX). PeerJS's free server only introduces two
+  // laptops; the voice and the texts then go directly between them, encrypted by WebRTC. The address book is
+  // kept in data/friends.json (tools/friends.py); this part does the networking, the ringing and the call box.
+  // A peer's id is a hash of its key, so the server never sees keys, and a caller has to know your key.
+  const ICE = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }, { urls: "stun:global.stun.twilio.com:3478" }];
+  let peer = null, peerState = "off", peerKey = "", retryT = null, showKey = false, chatWith = null;
+  const links = new Map();      // peer id -> { conn, key, name, ok, pending, waiters }
+  const online = new Set();     // keys of friends with a live link
+  const pidCache = new Map();
+  let call = null;              // the current call (one at a time)
+  const FD = () => S?.friends || { key: "", name: "", friends: [], incoming: [], outgoing: [], messages: {}, calls: [] };
+  const normKey = (k) => { let s = String(k || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); if (s.startsWith("ZR") && s.length === 14) s = s.slice(2); return s.length === 12 ? `ZR-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}` : null; };
+  const friendOf = (key) => FD().friends.find((f) => f.key === key);
+  const callDur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  async function pidOf(key) {
+    if (pidCache.has(key)) return pidCache.get(key);
+    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("zoro-call:" + key));
+    const id = "zoro-" + [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 40);
+    pidCache.set(key, id); return id;
+  }
+  async function fapi(body) {
+    const r = await api("/api/friends", { body });
+    if (S && r && r.key) { S.friends = r; renderCalls(); }
+    return r;
+  }
+  function notifyMe(title, text) { if (document.hidden) api("/api/friends", { body: { action: "notify", title, text } }).catch(() => {}); }
+
+  // ---- the connection to the PeerJS server
+  function peerOptions() {
+    const o = { debug: 0, config: { iceServers: ICE } }, srv = FD().server;
+    if (srv) { try { const u = new URL(srv); o.host = u.hostname; o.port = +(u.port || (u.protocol === "https:" ? 443 : 80)); o.path = u.pathname || "/"; o.secure = u.protocol === "https:"; } catch {} }
+    return o;
+  }
+  async function startPeer() {
+    if (!window.Peer || !S?.friends?.key || !isActive) return;
+    if (peer && !peer.destroyed && peerKey === S.friends.key) return;
+    stopPeer();
+    peerKey = S.friends.key; peerState = "connecting"; paintPeer();
+    const p = new Peer(await pidOf(peerKey), peerOptions());
+    peer = p;
+    p.on("open", () => { if (peer !== p) return; peerState = "online"; paintPeer(); syncFriends(); });
+    p.on("connection", (conn) => { if (peer === p) setupLink(conn); });
+    p.on("call", (media) => { if (peer === p) incomingCall(media); });
+    p.on("disconnected", () => {
+      if (peer !== p || p.destroyed) return;
+      peerState = "connecting"; paintPeer();
+      clearTimeout(retryT); retryT = setTimeout(() => { if (peer === p && !p.destroyed) { try { p.reconnect(); } catch {} } }, 3000);
+    });
+    p.on("error", (e) => {
+      if (peer !== p) return;
+      if (e.type === "peer-unavailable") { const id = (String(e.message).match(/zoro-[0-9a-f]+/) || [])[0]; if (id) peerUnavailable(id); return; }
+      if (e.type === "unavailable-id") { peerState = "taken"; paintPeer(); return; }
+      if (["network", "server-error", "socket-error", "socket-closed"].includes(e.type)) {
+        peerState = "offline"; paintPeer();
+        clearTimeout(retryT); retryT = setTimeout(() => { if (peer === p) { stopPeer(); startPeer(); } }, 15000);
+      }
+    });
+  }
+  function stopPeer() {
+    clearTimeout(retryT);
+    if (call) endCall();
+    if (peer) { try { peer.destroy(); } catch {} }
+    peer = null; links.clear(); online.clear(); peerState = "off"; paintPeer();
+  }
+  function syncFriends() {   // presence: keep a link to every friend, and retry requests that weren't delivered yet
+    if (peerState !== "online") return;
+    for (const f of FD().friends) if (!online.has(f.key)) linkTo(f.key);
+    for (const r of FD().outgoing) linkTo(r.key);
+  }
+  setInterval(syncFriends, 60000);
+
+  // ---- data links: hello (who I am), friend requests, texts, call control
+  async function linkTo(key) {
+    if (!peer || peerState !== "online") return null;
+    const pid = await pidOf(key), old = links.get(pid);
+    if (old && (old.pending || old.conn.open)) return old;
+    return setupLink(peer.connect(pid, { reliable: true, serialization: "json" }), key);
+  }
+  function setupLink(conn, key) {
+    const l = { conn, key: key || null, name: "", ok: false, pending: true, waiters: [] };
+    links.set(conn.peer, l);
+    conn.on("open", () => { l.pending = false; conn.send({ t: "hello", key: FD().key, name: FD().name }); });
+    conn.on("data", (m) => onLinkData(l, m));
+    conn.on("close", () => {
+      if (links.get(conn.peer) === l) links.delete(conn.peer);
+      if (l.key && ![...links.values()].some((x) => x.key === l.key && x.ok)) { online.delete(l.key); paintFriends(); }
+    });
+    conn.on("error", () => {});
+    setTimeout(() => { if (l.pending) { try { conn.close(); } catch {} if (links.get(conn.peer) === l) links.delete(conn.peer); } }, 20000);
+    return l;
+  }
+  function linkSend(l, m) { if (!l) return; if (l.ok && l.conn.open) l.conn.send(m); else l.waiters.push(m); }
+  async function sendTo(key, m) { linkSend(await linkTo(key), m); }
+  function peerUnavailable(pid) {
+    const l = links.get(pid); if (l && l.pending) links.delete(pid);
+    if (call && call.pid === pid && call.state === "calling") endCall(`${call.name} is offline right now`);
+  }
+  async function onLinkData(l, m) {
+    if (!m || typeof m !== "object") return;
+    if (m.t === "hello") {
+      const key = normKey(m.key);
+      if (!key || (await pidOf(key)) !== l.conn.peer) { try { l.conn.close(); } catch {} return; }   // must own the key it claims
+      l.key = key; l.name = String(m.name || "Someone").slice(0, 40); l.ok = true;
+      if (friendOf(key)) { online.add(key); paintFriends(); l.conn.send({ t: "accept", name: FD().name }); flushMessages(key, l); }
+      else if (FD().outgoing.some((r) => r.key === key)) l.conn.send({ t: "req", name: FD().name });
+      l.waiters.splice(0).forEach((x) => l.conn.send(x));
+      return;
+    }
+    if (!l.ok) return;
+    const key = l.key, f = friendOf(key);
+    try {
+      if (m.t === "req" && !f) {
+        if (FD().outgoing.some((r) => r.key === key)) {          // we both asked: friends now
+          await fapi({ action: "friend_added", key, name: l.name }); l.conn.send({ t: "accept", name: FD().name });
+          online.add(key); toast(`${l.name} is now your Zoro friend`);
+        } else if (!FD().incoming.some((r) => r.key === key)) {
+          await fapi({ action: "request_in", key, name: l.name });
+          toast(`👋 ${l.name} sent you a Zoro friend request (Calls tab)`, 6000); notifyMe("Zoro friend request", `${l.name} wants to be your Zoro friend`);
+        }
+      } else if (m.t === "accept" && !f && FD().outgoing.some((r) => r.key === key)) {
+        await fapi({ action: "friend_added", key, name: l.name }); online.add(key); paintFriends();
+        toast(`🎉 ${l.name} accepted your friend request`, 5000); flushMessages(key, l);
+      } else if (m.t === "msg" && f) {
+        const text = String(m.text || "").slice(0, 2000);
+        await fapi({ action: "message", key, from: "them", id: m.id, text, delivered: true });
+        l.conn.send({ t: "ack", id: m.id });
+        const viewing = popOpen && chatWith === key;
+        if (!viewing) { unread[key] = (unread[key] || 0) + 1; renderCalls(); }
+        if (!viewing || document.hidden) { toast(`💬 ${f.name}: ${text.slice(0, 90)}`, 6000); notifyMe(`Message from ${f.name}`, text.slice(0, 120)); }
+      } else if (m.t === "ack") {
+        await fapi({ action: "delivered", key, id: m.id });
+      } else if (["hangup", "decline", "busy"].includes(m.t) && call && call.key === key) {
+        if (m.t === "decline") call.declined = true;
+        endCall(m.t === "busy" ? `${call.name} is on another call` : m.t === "decline" ? `${call.name} can't talk right now` : null);
+      }
+    } catch (e) { console.warn("zoro link:", e.message); }
+  }
+  function flushMessages(key, l) {
+    for (const m of FD().messages[key] || []) if (m.from === "me" && !m.delivered) linkSend(l, { t: "msg", id: m.id, text: m.text });
+  }
+  async function sendMessage(key, text) {
+    text = String(text || "").trim(); if (!text) return;
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    await fapi({ action: "message", key, from: "me", id, text, delivered: false });
+    sendTo(key, { t: "msg", id, text });
+  }
+
+  // ---- calls
+  const getCallMic = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  async function startCall(key, name) {
+    key = normKey(key);
+    if (!key) { toast("That isn't a Zoro call key"); return; }
+    if (key === FD().key) { toast("That's your own key"); return; }
+    if (call) { toast("You're already on a call"); return; }
+    if (!peer || peerState !== "online") { toast(peerState === "taken" ? "Your key is online in another window: call from there" : "Zoro calls are still connecting. Try again in a moment."); startPeer(); return; }
+    let local; try { local = await getCallMic(); } catch { toast("Microphone blocked. Allow it in the browser's site settings.", 5000); return; }
+    const pid = await pidOf(key);
+    beginCall({ key, name: name || friendOf(key)?.name || key, pid, dir: "out", local, state: "calling" });
+    linkTo(key);   // the data link carries hang-up / decline / busy
+    attachMedia(peer.call(pid, local, { metadata: { key: FD().key, name: FD().name } }));
+    call.noAnswer = setTimeout(() => { if (call && call.state === "calling") endCall(`${call.name} didn't answer`); }, 45000);
+  }
+  function beginCall(c) {
+    call = { muted: false, started: 0, ...c }; inCall = true;
+    stopSpeaking(); if (capturing) { capturing = false; seg = []; }
+    showCallBox(); ringtone(c.dir === "in" ? "ring" : "back");
+  }
+  function attachMedia(media) {
+    call.media = media;
+    media.on("stream", (remote) => {
+      if (!call || call.media !== media) return;
+      ringtone(null); clearTimeout(call.noAnswer);
+      if (!call.audio) { call.audio = new Audio(); call.audio.autoplay = true; }
+      call.audio.srcObject = remote; call.audio.play().catch(() => {});
+      if (!call.started) { call.started = Date.now(); call.state = "talking"; call.timer = setInterval(showCallBox, 1000); showCallBox(); }
+    });
+    media.on("close", () => { if (call && call.media === media) endCall(); });
+    media.on("error", () => { if (call && call.media === media) endCall("The call dropped"); });
+    const watch = (n = 0) => {
+      const pc = media.peerConnection; if (!pc) { if (n < 50) setTimeout(() => watch(n + 1), 200); return; }
+      pc.addEventListener("iceconnectionstatechange", () => {
+        if (pc.iceConnectionState === "failed" && call && call.media === media)
+          endCall(call.started ? "The call dropped" : "Couldn't connect the call: one of the networks blocks direct calls");
+      });
+    };
+    watch();
+  }
+  async function incomingCall(media) {
+    const key = normKey(media.metadata?.key);
+    if (!key || (await pidOf(key)) !== media.peer) { try { media.close(); } catch {} return; }
+    const f = friendOf(key);
+    if (!f && !FD().allow_unknown) { try { media.close(); } catch {} return; }
+    const name = f?.name || String(media.metadata?.name || "Someone").slice(0, 40);
+    if (call) { sendTo(key, { t: "busy" }); try { media.close(); } catch {} fapi({ action: "call_log", key, name, dir: "in", missed: true }).catch(() => {}); return; }
+    beginCall({ key, name, stranger: !f, pid: media.peer, dir: "in", state: "ringing", pending: media });
+    linkTo(key);
+    notifyMe("Incoming Zoro call", `${name} is calling you`);
+    if (!document.hidden) toast(`📞 ${name} is calling…`, 4000);
+    call.noAnswer = setTimeout(() => { if (call && call.state === "ringing") endCall(); }, 45000);
+    media.on("close", () => { if (call && call.pending === media && call.state === "ringing") endCall(); });
+  }
+  async function answerCall() {
+    if (!call || call.state !== "ringing") return;
+    let local; try { local = await getCallMic(); } catch { toast("Microphone blocked. Allow it in the browser's site settings.", 5000); declineCall(); return; }
+    call.local = local; call.state = "connecting"; ringtone(null); clearTimeout(call.noAnswer); showCallBox();
+    const media = call.pending; attachMedia(media); media.answer(local);
+  }
+  function declineCall() { if (!call) return; sendTo(call.key, { t: "decline" }); call.declined = true; endCall(); }
+  function hangUp() { if (!call) return; if (call.state === "ringing") return declineCall(); sendTo(call.key, { t: "hangup" }); endCall(); }
+  function toggleMute() { if (!call?.local) return; call.muted = !call.muted; call.local.getAudioTracks().forEach((t) => { t.enabled = !call.muted; }); showCallBox(); }
+  function endCall(msg) {
+    if (!call) return;
+    const c = call; call = null; inCall = false;
+    clearTimeout(c.noAnswer); clearInterval(c.timer); ringtone(null);
+    try { c.media?.close(); } catch {} try { if (c.pending && c.pending !== c.media) c.pending.close(); } catch {}
+    c.local?.getTracks().forEach((t) => t.stop());
+    if (c.audio) c.audio.srcObject = null;
+    const secs = c.started ? Math.round((Date.now() - c.started) / 1000) : 0;
+    fapi({ action: "call_log", key: c.key, name: c.name, dir: c.dir, secs, declined: !!c.declined, missed: c.dir === "in" && !c.started && !c.declined }).catch(() => {});
+    paintTop(); if (autoOpened) openPop(false); else renderCalls();
+    toast(msg || (secs ? `Call ended · ${callDur(secs)}` : c.dir === "in" && !c.declined ? `Missed call from ${c.name}` : "Call ended"), 4000);
+    if (wakeOn && state === "idle" && !micMuted) setState("sleeping");
+  }
+  let ringT = null;
+  function ringtone(kind) {   // ring = incoming (two quick tones), back = outgoing ringback (soft, long)
+    clearInterval(ringT); ringT = null; if (!kind) return;
+    const tone = () => {
+      try {
+        const c = audioCtx(), t0 = c.currentTime;
+        (kind === "ring" ? [[0, 0.35, 880], [0.45, 0.35, 660]] : [[0, 1.0, 440]]).forEach(([at, len, hz]) => {
+          const o = c.createOscillator(), g = c.createGain(); o.frequency.value = hz; o.type = "sine";
+          g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(kind === "ring" ? 0.18 : 0.06, t0 + at + 0.03); g.gain.linearRampToValueAtTime(0, t0 + at + len);
+          o.connect(g); g.connect(c.destination); o.start(t0 + at); o.stop(t0 + at + len + 0.05);
+        });
+      } catch {}
+    };
+    tone(); ringT = setInterval(tone, kind === "ring" ? 2200 : 3000);
+  }
+
+  // ---- the call panel: opens from the phone button in the top bar (next to the personalities)
+  const IC = {
+    phone: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>',
+    hang: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1a1 1 0 0 1-.56.9 11.5 11.5 0 0 0-2.66 1.85 1 1 0 0 1-1.4 0L.29 13.08a1 1 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a1 1 0 0 1 0 1.41l-2.48 2.48a1 1 0 0 1-1.4 0 11.3 11.3 0 0 0-2.67-1.85 1 1 0 0 1-.56-.9v-3.1A15 15 0 0 0 12 9z"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+    micOff: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.1 3.8M5 11a7 7 0 0 0 10.7 6M12 18v3"/></svg>',
+    back: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+    close: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    send: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>',
+  };
+  let popOpen = false, autoOpened = false, cview = "friends", hideT = null;
+  let autoHide = localStorage.getItem("zoro_call_autohide") !== "0";   // close the panel by itself when you move away
+  const unread = {};            // friend key -> messages that came while their chat was closed
+  const hueOf = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+  const avatarOf = (name, key, cls = "", dot = "") =>
+    `<span class="cp-av ${cls}" style="--h:${hueOf(key || name)}">${esc(initials(name))}${dot ? `<i class="cp-dot ${dot}"></i>` : ""}</span>`;
+
+  const callWrap = document.createElement("div");
+  callWrap.className = "call-wrap";
+  callWrap.innerHTML = `<button type="button" class="call-top" id="callTop" title="Zoro calls" aria-label="Zoro calls" aria-haspopup="dialog">${IC.phone}<span class="ct-time"></span><i class="ct-st"></i></button>`;
+  document.querySelector(".persona-switch").after(callWrap);
+  const callTop = callWrap.querySelector("#callTop");
+  const callPop = document.createElement("div");
+  callPop.className = "call-pop"; callPop.id = "callPop"; callPop.hidden = true; callPop.setAttribute("role", "dialog"); callPop.setAttribute("aria-label", "Zoro calls");
+  document.body.appendChild(callPop);
+
+  function placePop() {
+    const r = callTop.getBoundingClientRect();
+    callPop.style.top = Math.round(r.bottom + 10) + "px";
+    callPop.style.right = Math.max(10, Math.round(innerWidth - r.right - 8)) + "px";
+  }
+  function openPop(on, auto = false) {
+    popOpen = on ?? !popOpen; autoOpened = popOpen && auto;
+    if (popOpen) { placePop(); renderCalls(); }
+    callPop.hidden = !popOpen; callTop.classList.toggle("open", popOpen);
+    if (popOpen) armHide(6000); else clearTimeout(hideT);
+  }
+  // Auto-hide: shut the panel a moment after the pointer leaves it (or if it's never used),
+  // but never while a call is ringing or something half-typed is in it.
+  function armHide(ms) {
+    clearTimeout(hideT);
+    if (!autoHide || !popOpen) return;
+    hideT = setTimeout(() => {
+      if (!popOpen || (call && (call.state === "ringing" || call.state === "calling"))) return;
+      const busy = [...callPop.querySelectorAll("input:not([type=checkbox])")].some((i) => i.value.trim() && i.id !== "cMyName");
+      if (busy || callPop.matches(":hover") || callWrap.matches(":hover")) return armHide(ms);
+      openPop(false);
+    }, ms);
+  }
+  [callPop, callWrap].forEach((el) => {
+    el.addEventListener("pointerenter", () => clearTimeout(hideT));
+    el.addEventListener("pointerleave", () => armHide(1500));
+  });
+  callTop.addEventListener("click", () => openPop());
+  addEventListener("resize", () => { if (popOpen) placePop(); });
+  document.addEventListener("pointerdown", (e) => {
+    if (popOpen && !callPop.contains(e.target) && !callWrap.contains(e.target) && !(call && call.state === "ringing")) openPop(false);
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && popOpen) openPop(false); });
+
+  function paintTop() {
+    const ring = !!call && (call.state === "ringing" || call.state === "calling"), live = !!call && !ring;
+    callTop.classList.toggle("ringing", !!call && call.state === "ringing");
+    callTop.classList.toggle("calling", !!call && call.state === "calling");
+    callTop.classList.toggle("live", live);
+    callTop.querySelector(".ct-time").textContent = live && call.started ? callDur(Math.round((Date.now() - call.started) / 1000)) : "";
+    callTop.dataset.st = peerState;
+    const n = FD().incoming.length + Object.values(unread).reduce((a, b) => a + b, 0);
+    if (n && !call) callTop.dataset.badge = n > 9 ? "9+" : n; else delete callTop.dataset.badge;
+  }
+  function showCallBox() {   // the live call card sits at the top of the panel
+    paintTop();
+    if (!call) return;
+    if (!popOpen) openPop(true, true);
+    const live = callPop.querySelector(".cp-live");
+    if (live && call.state === "talking") {   // just tick the timer: don't rebuild the panel every second
+      live.querySelector(".cp-lstate").textContent = callDur(Math.round((Date.now() - call.started) / 1000)) + (call.muted ? " · muted" : "");
+      live.querySelector('[data-cb="mute"]').outerHTML = muteBtn();
+      return;
+    }
+    renderCalls();
+  }
+  const muteBtn = () => `<button class="cp-round ${call.muted ? "on" : ""}" data-cb="mute" title="${call.muted ? "Unmute" : "Mute"}">${call.muted ? IC.micOff : IC.mic}<small>${call.muted ? "Unmute" : "Mute"}</small></button>`;
+  function liveCard() {
+    if (!call) return "";
+    const st = { ringing: call.stranger ? "Incoming call · not a friend" : "Incoming Zoro call…", calling: "Calling…", connecting: "Connecting…",
+                 talking: callDur(Math.round((Date.now() - (call.started || Date.now())) / 1000)) + (call.muted ? " · muted" : "") }[call.state];
+    const ring = call.state === "ringing" || call.state === "calling";
+    const btns = call.state === "ringing"
+      ? `<button class="cp-round no" data-cb="decline" title="Decline">${IC.hang}<small>Decline</small></button><button class="cp-round ok wiggle" data-cb="answer" title="Answer">${IC.phone}<small>Answer</small></button>`
+      : `${muteBtn()}<button class="cp-round no" data-cb="hangup" title="End call">${IC.hang}<small>End</small></button>`;
+    return `<div class="cp-live ${call.state}" style="--h:${hueOf(call.key)}">
+      <div class="cp-lav ${ring ? "pulse" : ""}">${avatarOf(call.name, call.key, "xl")}</div>
+      <div class="cp-lname">${esc(call.name)}</div><div class="cp-lstate">${esc(st)}</div>
+      <div class="cp-lbtns">${btns}</div></div>`;
+  }
+  callPop.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-cb]"); if (!b) return;
+    ({ answer: answerCall, decline: declineCall, hangup: hangUp, mute: toggleMute })[b.dataset.cb]?.();
+  });
+
+  // ---- panel contents
+  function paintPeer() { paintTop(); if (popOpen && !callPop.contains(document.activeElement)) renderCalls(); }
+  function paintFriends() { paintPeer(); }
+  function paintCallBadge() { paintTop(); }
+  function renderCalls() {
+    paintTop();
+    if (!popOpen) return;
+    const keep = {}, focus = document.activeElement?.id;   // re-rendering mustn't wipe what's being typed
+    ["cKey", "cName", "cMyName", "cMsg"].forEach((id) => { const el = $("#" + id); if (el && el.value) keep[id] = el.value; });
+    callPop.innerHTML = call && !chatWith ? liveCard() : liveCard() + callsBody();
+    for (const [id, v] of Object.entries(keep)) { const el = $("#" + id); if (el) el.value = v; }
+    if (focus && callPop.querySelector("#" + focus)) { const el = $("#" + focus); el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); }
+    const log = $("#cLog"); if (log) log.scrollTop = log.scrollHeight;
+  }
+  function callsBody() {
+    const F = FD();
+    if (!F.key) return `<div class="cp-empty">Loading…</div>`;
+    const st = { online: ["on", "Online"], connecting: ["wait", "Connecting…"], offline: ["off", "Offline · retrying"],
+                 taken: ["wait", "Open in another window"], off: ["off", isActive ? "Starting…" : "Active in another tab"] }[peerState] || ["off", ""];
+    const keyRow = `<div class="cp-keyrow"><div class="cp-rt"><small>Your call key</small><b class="mono">${esc(showKey ? F.key : F.key.slice(0, 3) + "••••-••••-" + F.key.slice(-4))}</b></div>
+      <button class="cp-ib ghost" data-c="showkey" title="${showKey ? "Hide" : "Show"} key">${IC.eye}</button><button class="cp-ib ghost" data-c="copykey" title="Copy key">${IC.copy}</button></div>`;
+    const subHead = (title) => `<div class="cp-head"><button class="cp-ib ghost" data-c="view" data-v="friends" title="Back">${IC.back}</button><div class="cp-ht"><b>${title}</b></div></div>`;
+
+    if (chatWith && friendOf(chatWith)) {   // one chat
+      const f = friendOf(chatWith), on = online.has(f.key), msgs = F.messages[chatWith] || [];
+      let day = "";
+      const rows = msgs.map((m) => {
+        const d = m.at.slice(0, 10), sep = d !== day ? `<div class="cp-day">${esc(new Date(m.at).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }))}</div>` : ""; day = d;
+        return `${sep}<div class="bub ${m.from}"><span>${esc(m.text)}</span><small>${esc(m.at.slice(11, 16))}${m.from === "me" ? (m.delivered ? " ✓✓" : " ·") : ""}</small></div>`;
+      }).join("");
+      return `<div class="cp-head">
+          <button class="cp-ib ghost" data-c="closechat" title="Back">${IC.back}</button>
+          ${avatarOf(f.name, f.key, "sm", on ? "on" : "")}
+          <div class="cp-ht"><b>${esc(f.name)}</b><small>${on ? "online" : "offline"}</small></div>
+          <button class="cp-ib ghost hov" data-c="remove" data-k="${esc(f.key)}" title="Remove friend">${IC.trash}</button>
+          <button class="cp-ib call" data-c="call" data-k="${esc(f.key)}" title="Call ${esc(f.name)}">${IC.phone}</button>
+        </div>
+        <div class="chatlog" id="cLog">${rows || `<div class="cp-empty">Say hi 👋</div>`}</div>
+        <div class="cp-compose"><input id="cMsg" maxlength="2000" placeholder="Message" autocomplete="off"><button class="cp-send" data-c="send" title="Send">${IC.send}</button></div>`;
+    }
+    if (cview === "add") {
+      let h = subHead("Add a friend") + `<div class="cp-body"><div class="cp-form">
+          <input id="cKey" class="mono" maxlength="24" placeholder="Their key · ZR-XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off">
+          <input id="cName" maxlength="40" placeholder="Their name (optional)" autocomplete="off">
+          <div class="cp-fb"><button class="cp-pill ok" data-c="add">Send request</button><button class="cp-pill" data-c="callkey">Call</button></div>
+        </div>`;
+      if (F.outgoing.length) h += `<div class="cp-sub">Waiting</div>` + F.outgoing.map((r) => `<div class="cp-row">${avatarOf(r.name || "?", r.key, "sm")}
+          <div class="cp-rt"><b>${esc(r.name || r.key)}</b><small>${links.get(pidCache.get(r.key))?.ok ? "Delivered" : "Sends when they're online"}</small></div>
+          <button class="cp-ib ghost hov" data-c="cancel" data-k="${esc(r.key)}" title="Cancel request">${IC.close}</button></div>`).join("");
+      return h + `<div class="cp-foot">${keyRow}</div></div>`;
+    }
+    if (cview === "me") {
+      return subHead("Settings") + `<div class="cp-body">
+        ${keyRow}
+        <div class="cp-row"><div class="cp-rt"><small>Your name</small><input id="cMyName" class="cp-bare" maxlength="40" placeholder="As friends see it" value="${esc(F.name_set ? F.name : "")}"></div>
+          <button class="cp-pill" data-c="setname">Save</button></div>
+        <label class="cp-row toggle"><div class="cp-rt"><b>Calls from non-friends</b><small>${F.allow_unknown ? "Anyone with your key" : "Friends only"}</small></div>
+          <input type="checkbox" id="cAllow" class="cp-sw" ${F.allow_unknown ? "checked" : ""}></label>
+        <label class="cp-row toggle"><div class="cp-rt"><b>Auto-hide this panel</b><small>Closes when you move away</small></div>
+          <input type="checkbox" id="cAutoHide" class="cp-sw" ${autoHide ? "checked" : ""}></label>
+        <div class="cp-row"><div class="cp-rt"><b>New key</b><small>Only if your key leaked</small></div><button class="cp-pill" data-c="newkey">Reset</button></div>
+      </div>`;
+    }
+    const recent = cview === "recent";
+    let h = `<div class="cp-head">
+        <div class="cp-ht"><b>Calls</b><small><i class="cp-dot ${st[0]}"></i>${esc(st[1])}</small></div>
+        <button class="cp-ib ghost" data-c="view" data-v="add" title="Add a friend">${IC.plus}</button>
+        <button class="cp-ib ghost" data-c="view" data-v="me" title="Settings">${IC.gear}</button>
+      </div>
+      <div class="cp-seg"><button data-c="view" data-v="friends" aria-selected="${!recent}">Friends</button><button data-c="view" data-v="recent" aria-selected="${recent}">Recent</button></div>
+      <div class="cp-body">`;
+    if (recent) {
+      const calls = (F.calls || []).slice(-15).reverse();
+      h += calls.length ? calls.map((c) => `<div class="cp-row"${friendOf(c.key) ? ` data-c="call" data-k="${esc(c.key)}" title="Call back"` : ""}>${avatarOf(c.name || "?", c.key, "sm")}
+          <div class="cp-rt"><b class="${c.missed ? "bad" : ""}">${esc(c.name || c.key)}</b><small>${c.dir === "in" ? "↙" : "↗"} ${c.missed ? "Missed" : c.secs ? callDur(c.secs) : c.declined || c.dir === "in" ? "Declined" : "No answer"} · ${esc(when(c.at))}</small></div></div>`).join("")
+        : `<div class="cp-empty">No calls yet</div>`;
+      return h + `</div>`;
+    }
+    h += F.incoming.map((r) => `<div class="cp-row req">${avatarOf(r.name, r.key, "sm")}
+        <div class="cp-rt"><b>${esc(r.name)}</b><small>Friend request</small></div>
+        <button class="cp-ib ghost" data-c="decline" data-k="${esc(r.key)}" title="Decline">${IC.close}</button><button class="cp-pill ok" data-c="accept" data-k="${esc(r.key)}">Accept</button></div>`).join("");
+    const fr = F.friends.slice().sort((a, b) => (online.has(b.key) - online.has(a.key)) || a.name.localeCompare(b.name));
+    h += fr.map((f) => {
+      const on = online.has(f.key), last = (F.messages[f.key] || []).slice(-1)[0], u = unread[f.key] || 0;
+      return `<div class="cp-row" data-c="chat" data-k="${esc(f.key)}" title="Chat with ${esc(f.name)}">${avatarOf(f.name, f.key, "sm", on ? "on" : "")}
+        <div class="cp-rt"><b>${esc(f.name)}</b><small class="${u ? "new" : ""}">${last ? esc((last.from === "me" ? "You: " : "") + last.text.slice(0, 40)) : on ? "online" : "offline"}</small></div>
+        ${u ? `<span class="cp-unread">${u}</span>` : ""}
+        <button class="cp-ib call" data-c="call" data-k="${esc(f.key)}" title="Call ${esc(f.name)}">${IC.phone}</button></div>`;
+    }).join("");
+    if (!fr.length && !F.incoming.length) h += `<div class="cp-empty">No friends yet<br><button class="cp-pill ok" data-c="view" data-v="add">Add a friend</button></div>`;
+    return h + `</div>`;
+  }
+  async function callsClick(t) {
+    const c = t.dataset.c, k = t.dataset.k, F = FD();
+    const val = (id) => ($("#" + id)?.value || "").trim();
+    if (c === "closepop") openPop(false);
+    else if (c === "view") { cview = t.dataset.v; renderCalls(); setTimeout(() => (cview === "add" ? $("#cKey") : null)?.focus(), 0); }
+    else if (c === "showkey") { showKey = !showKey; renderCalls(); }
+    else if (c === "copykey") { await navigator.clipboard.writeText(F.key).then(() => toast("Your Zoro call key is copied"), () => toast(F.key, 8000)); }
+    else if (c === "setname") { await fapi({ action: "set_name", name: val("cMyName") }); toast("Saved"); }
+    else if (c === "add") {
+      const key = normKey(val("cKey")); if (!key) { toast("Paste their key: it looks like ZR-XXXX-XXXX-XXXX"); return; }
+      const name = val("cName");
+      await fapi({ action: "request_out", key, name }); $("#cKey") && ($("#cKey").value = ""); $("#cName") && ($("#cName").value = "");
+      toast(peerState === "online" ? "Friend request sent" : "Request saved: it goes out when you're online");
+      const l = await linkTo(key); if (l && l.ok) l.conn.send({ t: "req", name: FD().name });
+    }
+    else if (c === "callkey") { const key = normKey(val("cKey")); if (!key) { toast("Paste their key first"); return; } startCall(key, val("cName") || key); }
+    else if (c === "accept") {
+      const r = F.incoming.find((x) => x.key === k);
+      await fapi({ action: "accept", key: k, name: r?.name }); toast(`${r?.name || "They"} is now your Zoro friend`);
+      sendTo(k, { t: "accept", name: FD().name });
+      if ([...links.values()].some((x) => x.key === k && x.ok)) { online.add(k); paintFriends(); } else linkTo(k);
+    }
+    else if (c === "decline") await fapi({ action: "decline", key: k });
+    else if (c === "cancel") await fapi({ action: "cancel", key: k });
+    else if (c === "remove") { const f = friendOf(k); if (confirm(`Remove ${f?.name || "this friend"}? Your chat with them is deleted too.`)) { await fapi({ action: "remove", key: k }); online.delete(k); if (chatWith === k) chatWith = null; renderCalls(); } }
+    else if (c === "call") startCall(k);
+    else if (c === "chat") { chatWith = k; delete unread[k]; renderCalls(); setTimeout(() => $("#cMsg")?.focus(), 0); }
+    else if (c === "closechat") { chatWith = null; renderCalls(); }
+    else if (c === "send") { const m = val("cMsg"); if (!m) return; $("#cMsg").value = ""; await sendMessage(chatWith, m); $("#cMsg")?.focus(); }
+    else if (c === "newkey") { if (confirm("Get a new Zoro call key? The old key stops working right away.")) { await fapi({ action: "new_key" }); showKey = true; startPeer(); toast("New key ready: share it with your friends"); } }
+  }
+  callPop.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-c]"); if (!t || !callPop.contains(t)) return;
+    if (t.classList.contains("cp-row") && e.target.closest("button")) return;   // a button inside the row handles it
+    callsClick(t).catch((err) => toast(err.message));
+  });
+  callPop.addEventListener("change", (e) => {
+    if (e.target.id === "cAutoHide") { autoHide = e.target.checked; localStorage.setItem("zoro_call_autohide", autoHide ? "1" : "0"); toast(autoHide ? "The panel hides by itself" : "The panel stays open until you close it"); return; }
+    if (e.target.id === "cAllow") fapi({ action: "allow_unknown", on: e.target.checked }).catch((err) => toast(err.message)); });
+  callPop.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    if (e.target.id === "cMsg") callsClick({ dataset: { c: "send" } }).catch((err) => toast(err.message));
+    else if (e.target.id === "cKey" || e.target.id === "cName") callsClick({ dataset: { c: "add" } }).catch((err) => toast(err.message));
+    else if (e.target.id === "cMyName") callsClick({ dataset: { c: "setname" } }).catch((err) => toast(err.message));
+  });
 
   // ---------------------------------------------------------------- face mode
   function toggleFace(on) {

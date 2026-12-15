@@ -76,12 +76,22 @@ def transcribe(audio_bytes, language="auto", suffix=".webm", max_seconds=30):
         segs, info = run(lang)
         if lang is None:
             lang = info.language
+            p = dict(info.all_language_probs or [])
+            hi = p.get("hi", 0) + p.get("ur", 0) + p.get("pa", 0) + p.get("ne", 0) + p.get("mr", 0)
             if lang not in ("hi", "en"):
                 # Only choose between Hindi and English (stops Hindi coming out as Urdu script).
-                p = dict(info.all_language_probs or [])
-                hi = p.get("hi", 0) + p.get("ur", 0) + p.get("pa", 0) + p.get("ne", 0) + p.get("mr", 0)
                 lang = "hi" if hi > p.get("en", 0) else "en"
                 segs, info = run(lang)
+            elif lang == "en" and language == "hinglish" and hi >= 0.2:
+                # Mixed Hindi-English speech is often detected as English and comes out garbled:
+                # unless the English text already reads as Roman Hinglish, hear it as Hindi.
+                from . import hinglish
+                first = " ".join(s.text.strip() for s in segs)
+                if hinglish.looks_hinglish(first):
+                    segs = [type("Seg", (), {"text": first})()]
+                else:
+                    lang = "hi"
+                    segs, info = run(lang)
         text = _dedupe(" ".join(s.text.strip() for s in segs).strip())
     # Whisper sometimes "hears" these in silence.
     if re.fullmatch(r"(thank you\.?|thanks for watching!?|you|\.+|धन्यवाद।?|सब्सक्राइब.*)", text, re.I):

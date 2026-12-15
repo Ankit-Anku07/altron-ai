@@ -49,6 +49,7 @@ def _now():
 
 
 def system_prompt(persona, recent=""):
+    from .tools import skills as skills_tools
     s = config.settings()
     lang = {"hi": "Always reply in Hindi (Devanagari script).",
             "en": "Always reply in English (Indian English is fine).",
@@ -56,7 +57,8 @@ def system_prompt(persona, recent=""):
         s["language"],
         "Reply in the language the person used: Hindi in Devanagari if they spoke Hindi, natural romanised "
         "Hinglish if they mixed Hindi and English, English if they spoke English.")
-    contacts = ", ".join(comms.my_contacts().keys()) or "none yet"
+    from .tools import friends
+    contacts = (", ".join(comms.my_contacts().keys()) or "none yet") + ("\n" + friends.prompt_note() if friends.prompt_note() else "")
     routines = ", ".join(mem_tools.macros().keys()) or "none yet"
     text = """You are {ai_name}, a real-time voice assistant that lives on the person's {machine} and can operate it
 through tools: apps, browser, screen (see, click, type, scroll), camera, calls{sms}, WhatsApp,
@@ -94,6 +96,10 @@ the person explicitly asking in this conversation.
 GETTING BETTER:
 - When the person corrects you, says you got something wrong, or tells you how to do it next time, call
   learn_lesson with one short general rule (then fix the thing). Don't save one-off facts there; use remember.
+- SKILLS: when they teach you how to do something ("seekho", "learn this skill", "jab main X bolu to Y karna"),
+  call learn_skill with clear steps. When they give a link or GitHub repo to learn from, call
+  learn_skill_from_link, then learn_skill with what you learned. When a request matches one of your skills,
+  call use_skill first and follow its steps with your tools.
 - When they ask you to improve yourself, add a new ability that needs code, or fix how you work, use
   improve_self. The person reviews and applies the change themselves in Settings > Self-improve.
 
@@ -109,13 +115,14 @@ own projects, plans or notes.
 The person's name: {name}
 Saved contacts: {contacts}
 Saved routines: {routines}
+Skills you learned: {skills}
 Home city: {city}
 {recent}""".format(style=PERSONA_STYLE.get(persona, PERSONA_STYLE["professional"]), lang=lang, ai_name=config.ai_name(), unfiltered=unfiltered_note(),
                     machine="Mac laptop" if osys.IS_MAC else "Windows PC" if osys.IS_WIN else "Linux computer",
                     sms="/SMS via their iPhone" if osys.IS_MAC else " via Phone Link" if osys.IS_WIN else "",
                     memory=mem_tools.memory_text(), owner=config.owner_note() + config.gender_note(), lessons=learning.lessons_text(), name=s.get("user_name") or "not told yet",
                     about=("\nFrom their about-me note:\n" + mem_tools.about_me()) if mem_tools.about_me() else "",
-                    contacts=contacts, routines=routines,
+                    contacts=contacts, routines=routines, skills=skills_tools.prompt_index(),
                     city=s.get("city") or "unknown", recent=recent)
     return text
 
