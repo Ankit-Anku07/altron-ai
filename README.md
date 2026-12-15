@@ -25,50 +25,43 @@ It runs on **macOS** and **Windows 10/11** (and basic Linux). A few things only 
 
 You need **Python 3.9 to 3.12**.
 
-**Mac**
+### Windows (easiest)
 
-```bash
-cd altron-ai
-source .venv/bin/activate
-cd backend
-python run.py
+1. Install **Python 3.12** (not 3.13 or 3.14) from https://www.python.org/downloads/windows/ and tick **"Add python.exe to PATH"** in the installer.
+2. Get the code: on GitHub press **Code → Download ZIP** and unzip it, or run
+   `git clone https://github.com/Ankit-Anku07/zoro-ai.git`.
+3. In that folder, double-click **`setup-windows.bat`** once. It installs everything (a few GB of downloads, so
+   it takes a while).
+4. After that, double-click **`start-windows.bat`** whenever you want Zoro. It opens http://127.0.0.1:8765 in
+   your browser. The first start downloads the speech model once (about 480 MB).
+
+If you prefer typing, these lines work the same in PowerShell and Command Prompt. Run them inside the unzipped folder
+(the one with `requirements.txt` in it). Windows' "Extract All" often makes a folder inside a folder
+(`zoro-ai-main\zoro-ai-main`): use the inner one. Type `dir` to check that you see `backend` and `requirements.txt`. They don't need `activate`, so PowerShell's script policy doesn't matter:
+
 ```
-
-**Windows** (Command Prompt or PowerShell)
-
-```bat
-cd altron-ai
-.venv\Scripts\activate
-cd backend
-python run.py
-```
-
-It opens http://127.0.0.1:8765 in your browser. The first start downloads the speech model once (about 480 MB).
-
-First-time setup (only if the `.venv` folder is missing):
-
-```bash
-# Mac
-cd altron-ai
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cd backend
-python -m altron.kokoro      # natural offline voices, about 335 MB, once
-```
-
-```bat
-:: Windows
-cd altron-ai
 py -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+.venv\Scripts\python -m pip install -r requirements.txt
 cd backend
-python -m altron.kokoro
+..\.venv\Scripts\python -m altron.kokoro
+..\.venv\Scripts\python run.py
 ```
 
-On Windows, if PowerShell refuses to run `activate`, run this once:
-`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+Next time, only the last line is needed (from inside `backend`).
+
+### Mac
+
+First time, inside the downloaded folder (the one with `requirements.txt` in it):
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cd backend
+../.venv/bin/python -m altron.kokoro      # natural offline voices, about 335 MB, once
+../.venv/bin/python run.py
+```
+
+Next time: `cd backend` and then `../.venv/bin/python run.py`.
 
 **No API keys come with this project: use your own.** Paste them in **Settings** inside Zoro, or put them in
 `backend/.env` (copy `backend/.env.example`). That file stays on your computer: git ignores it, so it is never uploaded.
@@ -126,6 +119,17 @@ On Windows, if PowerShell refuses to run `activate`, run this once:
 | Terminal commands | zsh | PowerShell |
 
 Windows asks for the microphone in the browser, and Windows Defender Firewall may ask about Python the first time.
+
+#### Windows: voice input is blocked
+
+If the PowerShell window shows `An Application Control policy has blocked this file`, Windows 11's **Smart App
+Control** is stopping the speech engine's files. Zoro keeps running and you can type to it; only listening is off.
+To turn listening on, open **Windows Security → App & browser control → Smart App Control settings** and choose
+**Off**, then start Zoro again. On some Windows versions Smart App Control can't be switched back on without
+resetting Windows, so decide for yourself. On a school or office laptop this is usually set by the IT team; ask them.
+
+Use **Python 3.12** on Windows if you can (newer versions may not have every package yet). `setup-windows.bat`
+picks 3.12, 3.11, 3.10 or 3.9 when one is installed.
 Zoro only listens on `127.0.0.1`, so choosing **Cancel** there is fine.
 
 ### macOS permissions
@@ -174,6 +178,13 @@ friend request. Voice and texts go straight between the two laptops over WebRTC 
 [PeerJS](https://peerjs.com) server only introduces them. Both apps must be open. Some strict networks block
 direct calls. Set `ALTRON_CALL_SERVER` to use your own PeerJS server.
 
+- **Group calls:** during a call press **Add** and pick a friend. Up to 5 people can talk together; everyone is connected
+  to everyone directly, so each extra person uses more internet.
+- **Screen sharing:** press **Share** during a call and choose the whole screen, a window or a browser tab. Everyone in
+  the call sees it in a big window you can shrink to a corner or make full screen. To send sound too, turn on
+  **Share audio** in the browser's picker: Chrome and Edge on Windows can share the whole computer's sound; on a Mac, usually
+  only a browser tab's sound can be shared.
+
 ## Skills
 
 Zoro can learn skills: teach one out loud, give it a link or GitHub repo to learn from, or write one yourself.
@@ -200,7 +211,7 @@ top bar when you leave the screen alone. **Hologram** (same place) hides the hol
 
 - Your files: `~/Documents/Zoro` (Documents, Research, sites, and **Brain**, your notes folder. Zoro reads
   `Brain/about-me.md` at the start of every chat.)
-- Memory, routines, contacts, alarms and Zoro friends/chats: `altron-ai/data/` (JSON files, kept out of git).
+- Memory, routines, contacts, alarms and Zoro friends/chats: `data/` in the project folder (JSON files, kept out of git).
 - Skills: `~/Documents/Zoro/Skills`.
 
 ## What it can't do on a laptop
@@ -218,7 +229,7 @@ Live commentary works for anything on your screen, including a game you stream o
 ## Project layout
 
 ```
-altron-ai/
+zoro-ai/
 ├── backend/
 │   ├── run.py                 start here
 │   ├── altron/

@@ -19,6 +19,7 @@ matches one, the brain calls use_skill and follows it.
 """
 import datetime as dt
 import ipaddress
+import hashlib
 import re
 import shutil
 import socket
@@ -40,10 +41,18 @@ def folder():
     return f
 
 
+WIN_RESERVED = {"con", "prn", "aux", "nul"} | {"com%d" % i for i in range(1, 10)} | {"lpt%d" % i for i in range(1, 10)}
+
+
 def slug(name):
-    s = re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")[:48]
-    if not s:
+    name = str(name or "").strip()
+    if not name:
         raise ToolError("Give the skill a name, e.g. 'study mode'.")
+    s = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48]
+    if not s:   # a Hindi-only name such as "पढ़ाई मोड": a stable folder name from its hash
+        s = "skill-" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:8]
+    if s.split("-")[0] in WIN_RESERVED:   # Windows can't make folders named con, nul, com1...
+        s = "skill-" + s
     return s
 
 
@@ -80,7 +89,8 @@ def find(name):
     for s in sk:
         if s["slug"] == want:
             return s
-    loose = [s for s in sk if want in s["slug"] or s["slug"] in want
+    low = str(name).lower().strip()
+    loose = [s for s in sk if want in s["slug"] or s["slug"] in want or (low and low in s["name"].lower())
              or str(name).lower() in (s["description"] + " " + s["when"]).lower()]
     if len(loose) == 1:
         return loose[0]
@@ -107,7 +117,7 @@ def write(name, description, body, when="", source="taught by voice"):
     d = folder() / s
     d.mkdir(parents=True, exist_ok=True)
     text = ('---\nname: %s\ndescription: "%s"\nwhen: "%s"\nsource: "%s"\nlearned: %s\n---\n\n%s\n'
-            % (s, one(description)[:300], one(when)[:300], one(source)[:300], dt.date.today().isoformat(),
+            % (one(name)[:80] if not re.fullmatch(r"[A-Za-z0-9 _-]+", one(name)) else s, one(description)[:300], one(when)[:300], one(source)[:300], dt.date.today().isoformat(),
                str(body).strip()[:MAX_SKILL_CHARS]))
     existed = (d / "SKILL.md").exists()
     (d / "SKILL.md").write_text(text, "utf-8")
@@ -208,7 +218,7 @@ def learn_skill(ctx, name, description, steps, when="", source="taught by voice"
     body = "\n".join("%d. %s" % (i + 1, x) for i, x in enumerate(steps))
     s, existed = write(name, description, body, when, source)
     return "%s the skill '%s' (%d steps), saved in %s. Say its name any time to use it." % (
-        "Updated" if existed else "Learned", s, len(steps), folder() / s / "SKILL.md")
+        "Updated" if existed else "Learned", name, len(steps), folder() / s / "SKILL.md")
 
 
 @tool("learn_skill_from_link", "Read a web page, docs page or public GitHub repo so you can learn a skill from it. "

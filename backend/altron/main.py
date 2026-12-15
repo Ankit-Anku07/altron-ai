@@ -75,6 +75,7 @@ def _state():
         "active": brain.active_brain(),
         "online": net.online(),
         "stt_ready": stt.ready(),
+        "stt_error": stt.error(),
         "whisper": config.WHISPER_MODEL,
         "reminders": reminders,
         "memory": mem_tools.memories(),

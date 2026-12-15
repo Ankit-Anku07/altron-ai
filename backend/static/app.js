@@ -1124,6 +1124,7 @@
     if (state !== "sleeping") $("#heard").innerHTML = "<b>…</b>";
   }
 
+  let sttErrShown = false;
   async function endCapture() {
     capturing = false;
     const wasManual = manual; manual = false;
@@ -1138,6 +1139,11 @@
     hearing = true;
     try { r = await api("/api/hear", { body: fd }); } catch (e) { status("Speech error: " + e.message); return; }
     finally { hearing = false; }
+    if (r.error) {   // the speech engine can't run on this computer (e.g. Windows blocked it): say so once, don't loop
+      if (!sttErrShown) { sttErrShown = true; toast(r.error, 9000); }
+      if (wakeOn) { wakeOn = false; localStorage.setItem("altron_wake", "0"); $("#wakeBtn").setAttribute("aria-pressed", "false"); paintTele(); }
+      setState("idle"); status("Voice input is off on this computer. Type instead."); return;
+    }
     const text = (r.text || "").trim();
     if (mode === "wake") {
       if (r.woke) {
@@ -2170,7 +2176,8 @@
   async function sendTo(key, m) { linkSend(await linkTo(key), m); }
   function peerUnavailable(pid) {
     const l = links.get(pid); if (l && l.pending) links.delete(pid);
-    if (call && call.pid === pid && call.state === "calling") endCall(`${call.name} is offline right now`);
+    const m = call && [...call.members.values()].find((x) => x.pid === pid && x.state !== "talking");
+    if (m) removeMember(m.key, `${m.name} is offline right now`);
   }
   async function onLinkData(l, m) {
     if (!m || typeof m !== "object") return;
@@ -2206,9 +2213,8 @@
         if (!viewing || document.hidden) { toast(`💬 ${f.name}: ${text.slice(0, 90)}`, 6000); notifyMe(`Message from ${f.name}`, text.slice(0, 120)); }
       } else if (m.t === "ack") {
         await fapi({ action: "delivered", key, id: m.id });
-      } else if (["hangup", "decline", "busy"].includes(m.t) && call && call.key === key) {
-        if (m.t === "decline") call.declined = true;
-        endCall(m.t === "busy" ? `${call.name} is on another call` : m.t === "decline" ? `${call.name} can't talk right now` : null);
+      } else if (["hangup", "decline", "busy", "member", "peers", "screen-off"].includes(m.t)) {
+        onRoomData(key, m);
       }
     } catch (e) { console.warn("zoro link:", e.message); }
   }
@@ -2222,56 +2228,119 @@
     sendTo(key, { t: "msg", id, text });
   }
 
-  // ---- calls
+  // ---- calls: a call is a small room (you + up to 4 others). Everyone in it is connected to everyone else
+  // directly (a mesh), so no media server is needed. Whoever joins last dials the people already talking.
+  // Screen sharing is a separate one-way video call (with the shared tab's / screen's sound) to every member.
+  const MAX_OTHERS = 4;
   const getCallMic = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const newRoom = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  const talkingMembers = () => (call ? [...call.members.values()].filter((m) => m.state === "talking") : []);
   async function startCall(key, name) {
     key = normKey(key);
     if (!key) { toast("That isn't a Zoro call key"); return; }
     if (key === FD().key) { toast("That's your own key"); return; }
+    if (call && call.state === "talking") { addToCall(key, name); return; }
     if (call) { toast("You're already on a call"); return; }
     if (!peer || peerState !== "online") { toast(peerState === "taken" ? "Your key is online in another window: call from there" : "Zoro calls are still connecting. Try again in a moment."); startPeer(); return; }
     let local; try { local = await getCallMic(); } catch { toast("Microphone blocked. Allow it in the browser's site settings.", 5000); return; }
-    const pid = await pidOf(key);
-    beginCall({ key, name: name || friendOf(key)?.name || key, pid, dir: "out", local, state: "calling" });
-    linkTo(key);   // the data link carries hang-up / decline / busy
-    attachMedia(peer.call(pid, local, { metadata: { key: FD().key, name: FD().name } }));
-    call.noAnswer = setTimeout(() => { if (call && call.state === "calling") endCall(`${call.name} didn't answer`); }, 45000);
+    name = name || friendOf(key)?.name || key;
+    beginCall({ key, name, room: newRoom(), dir: "out", local, state: "calling" });
+    dialMember(key, name);
   }
   function beginCall(c) {
-    call = { muted: false, started: 0, ...c }; inCall = true;
+    call = { muted: false, started: 0, members: new Map(), expect: new Map(), names: [c.name], screen: null, viewing: null, picking: false, ...c };
+    inCall = true;
     stopSpeaking(); if (capturing) { capturing = false; seg = []; }
     showCallBox(); ringtone(c.dir === "in" ? "ring" : "back");
   }
-  function attachMedia(media) {
-    call.media = media;
+  // ring someone (invite) or, with join, connect to someone already in the room (they pick up by themselves)
+  async function dialMember(key, name, join = false) {
+    if (!call || call.members.has(key) || key === FD().key) return;
+    const pid = await pidOf(key);
+    if (!call) return;
+    const m = { key, name: name || friendOf(key)?.name || key, pid, state: join ? "connecting" : "calling" };
+    call.members.set(key, m);
+    if (!call.names.includes(m.name)) call.names.push(m.name);
+    linkTo(key);   // the data link carries hang-up / decline / busy and the room's news
+    const others = talkingMembers().filter((x) => x.key !== key).map((x) => x.name);
+    attachMember(m, peer.call(pid, call.local, { metadata: { key: FD().key, name: FD().name, room: call.room, join, with: others } }));
+    m.noAnswer = setTimeout(() => { if (call && call.members.get(key) === m && m.state !== "talking") removeMember(key, join ? `Couldn't connect to ${m.name}` : `${m.name} didn't answer`); }, join ? 25000 : 45000);
+    renderCalls();
+  }
+  async function addToCall(key, name) {
+    if (!call || call.state !== "talking") return;
+    key = normKey(key); if (!key) return;
+    if (call.members.has(key)) { toast("They're already in this call"); return; }
+    if (call.members.size >= MAX_OTHERS) { toast(`A Zoro call can have ${MAX_OTHERS + 1} people at most`); return; }
+    name = name || friendOf(key)?.name || key;
+    for (const x of talkingMembers()) sendTo(x.key, { t: "member", room: call.room, key, name });   // they'll let the newcomer in
+    call.picking = false;
+    dialMember(key, name);
+    toast(`Calling ${name}…`);
+  }
+  function attachMember(m, media) {
+    m.media = media;
     media.on("stream", (remote) => {
-      if (!call || call.media !== media) return;
-      ringtone(null); clearTimeout(call.noAnswer);
-      if (!call.audio) { call.audio = new Audio(); call.audio.autoplay = true; }
-      call.audio.srcObject = remote; call.audio.play().catch(() => {});
-      if (!call.started) { call.started = Date.now(); call.state = "talking"; call.timer = setInterval(showCallBox, 1000); showCallBox(); }
+      if (!call || call.members.get(m.key) !== m || m.media !== media) return;
+      clearTimeout(m.noAnswer);
+      if (!m.audio) { m.audio = new Audio(); m.audio.autoplay = true; }
+      m.audio.srcObject = remote; m.audio.play().catch(() => {});
+      const fresh = m.state !== "talking"; m.state = "talking";
+      if (!call.started) { ringtone(null); clearTimeout(call.noAnswer); call.started = Date.now(); call.state = "talking"; call.timer = setInterval(tickCall, 1000); }
+      if (fresh) {
+        // tell the newcomer who else is here (it dials them), and tell them about the newcomer
+        const others = talkingMembers().filter((x) => x.key !== m.key);
+        if (others.length) sendTo(m.key, { t: "peers", room: call.room, list: others.map((x) => ({ key: x.key, name: x.name })) });
+        if (call.screen) shareTo(m);
+        if (call.members.size > 1) toast(`${m.name} joined the call`);
+      }
+      renderCalls(); paintTop();
     });
-    media.on("close", () => { if (call && call.media === media) endCall(); });
-    media.on("error", () => { if (call && call.media === media) endCall("The call dropped"); });
+    media.on("close", () => { if (call && call.members.get(m.key) === m && m.media === media) removeMember(m.key); });
+    media.on("error", () => { if (call && call.members.get(m.key) === m && m.media === media) removeMember(m.key, m.state === "talking" ? `${m.name}'s line dropped` : null); });
     const watch = (n = 0) => {
       const pc = media.peerConnection; if (!pc) { if (n < 50) setTimeout(() => watch(n + 1), 200); return; }
       pc.addEventListener("iceconnectionstatechange", () => {
-        if (pc.iceConnectionState === "failed" && call && call.media === media)
-          endCall(call.started ? "The call dropped" : "Couldn't connect the call: one of the networks blocks direct calls");
+        if (pc.iceConnectionState === "failed" && call && call.members.get(m.key) === m)
+          removeMember(m.key, m.state === "talking" ? `${m.name}'s line dropped` : `Couldn't connect to ${m.name}: one of the networks blocks direct calls`);
       });
     };
     watch();
   }
+  function removeMember(key, msg) {
+    if (!call) return;
+    const m = call.members.get(key); if (!m) return;
+    call.members.delete(key);
+    clearTimeout(m.noAnswer);
+    try { m.media?.close(); } catch {}
+    if (m.audio) m.audio.srcObject = null;
+    const sc = call.screen?.calls.get(key); if (sc) { try { sc.close(); } catch {} call.screen.calls.delete(key); }
+    if (call.viewing?.key === key) closeViewer();
+    if (!call.members.size) { endCall(msg); return; }
+    toast(msg || `${m.name} left the call`, 4000);
+    renderCalls(); paintTop();
+  }
   async function incomingCall(media) {
-    const key = normKey(media.metadata?.key);
+    const md = media.metadata || {}, key = normKey(md.key);
     if (!key || (await pidOf(key)) !== media.peer) { try { media.close(); } catch {} return; }
+    if (md.kind === "screen") { incomingScreen(media, key); return; }
+    // someone joining the room I'm in: pick up by myself
+    if (call && md.room && md.room === call.room && (call.expect.has(key) || call.members.has(key)) && call.state === "talking") {
+      if (call.members.has(key)) { const old = call.members.get(key); if (old.state === "talking") { try { media.close(); } catch {} return; } removeMember(key); if (!call) return; }
+      const m = { key, name: call.expect.get(key) || String(md.name || key).slice(0, 40), pid: media.peer, state: "connecting" };
+      call.members.set(key, m); if (!call.names.includes(m.name)) call.names.push(m.name);
+      linkTo(key); attachMember(m, media); media.answer(call.local);
+      m.noAnswer = setTimeout(() => { if (call && call.members.get(key) === m && m.state !== "talking") removeMember(key, `Couldn't connect to ${m.name}`); }, 25000);
+      renderCalls(); return;
+    }
     const f = friendOf(key);
+    const name = f?.name || String(md.name || "Someone").slice(0, 40);
+    if (call || md.join) { sendTo(key, { t: "busy", room: md.room }); try { media.close(); } catch {} if (!md.join) fapi({ action: "call_log", key, name, dir: "in", missed: true }).catch(() => {}); return; }
     if (!f && !FD().allow_unknown) { try { media.close(); } catch {} return; }
-    const name = f?.name || String(media.metadata?.name || "Someone").slice(0, 40);
-    if (call) { sendTo(key, { t: "busy" }); try { media.close(); } catch {} fapi({ action: "call_log", key, name, dir: "in", missed: true }).catch(() => {}); return; }
-    beginCall({ key, name, stranger: !f, pid: media.peer, dir: "in", state: "ringing", pending: media });
+    const withNames = (Array.isArray(md.with) ? md.with : []).map((x) => String(x).slice(0, 40)).slice(0, MAX_OTHERS);
+    beginCall({ key, name, stranger: !f, dir: "in", state: "ringing", pending: media, room: String(md.room || newRoom()).slice(0, 40), withNames });
     linkTo(key);
-    notifyMe("Incoming Zoro call", `${name} is calling you`);
+    notifyMe("Incoming Zoro call", `${name} is calling you` + (withNames.length ? ` (with ${withNames.join(", ")})` : ""));
     if (!document.hidden) toast(`📞 ${name} is calling…`, 4000);
     call.noAnswer = setTimeout(() => { if (call && call.state === "ringing") endCall(); }, 45000);
     media.on("close", () => { if (call && call.pending === media && call.state === "ringing") endCall(); });
@@ -2279,25 +2348,131 @@
   async function answerCall() {
     if (!call || call.state !== "ringing") return;
     let local; try { local = await getCallMic(); } catch { toast("Microphone blocked. Allow it in the browser's site settings.", 5000); declineCall(); return; }
-    call.local = local; call.state = "connecting"; ringtone(null); clearTimeout(call.noAnswer); showCallBox();
-    const media = call.pending; attachMedia(media); media.answer(local);
+    if (!call || call.state !== "ringing") { local.getTracks().forEach((t) => t.stop()); return; }
+    call.local = local; call.state = "connecting"; ringtone(null); clearTimeout(call.noAnswer);
+    const media = call.pending;
+    const m = { key: call.key, name: call.name, pid: media.peer, state: "connecting" };
+    call.members.set(m.key, m);
+    attachMember(m, media); media.answer(local);
+    m.noAnswer = setTimeout(() => { if (call && call.members.get(m.key) === m && m.state !== "talking") removeMember(m.key, "Couldn't connect the call"); }, 30000);
+    renderCalls();
   }
-  function declineCall() { if (!call) return; sendTo(call.key, { t: "decline" }); call.declined = true; endCall(); }
-  function hangUp() { if (!call) return; if (call.state === "ringing") return declineCall(); sendTo(call.key, { t: "hangup" }); endCall(); }
-  function toggleMute() { if (!call?.local) return; call.muted = !call.muted; call.local.getAudioTracks().forEach((t) => { t.enabled = !call.muted; }); showCallBox(); }
+  function declineCall() { if (!call) return; sendTo(call.key, { t: "decline", room: call.room }); call.declined = true; endCall(); }
+  function hangUp() {
+    if (!call) return;
+    if (call.state === "ringing") return declineCall();
+    for (const m of call.members.values()) sendTo(m.key, { t: "hangup", room: call.room });
+    endCall();
+  }
+  function toggleCallMute() { if (!call?.local) return; call.muted = !call.muted; call.local.getAudioTracks().forEach((t) => { t.enabled = !call.muted; }); renderCalls(); }
   function endCall(msg) {
     if (!call) return;
     const c = call; call = null; inCall = false;
     clearTimeout(c.noAnswer); clearInterval(c.timer); ringtone(null);
-    try { c.media?.close(); } catch {} try { if (c.pending && c.pending !== c.media) c.pending.close(); } catch {}
+    for (const m of c.members.values()) { clearTimeout(m.noAnswer); try { m.media?.close(); } catch {} if (m.audio) m.audio.srcObject = null; }
+    try { if (c.pending && ![...c.members.values()].some((m) => m.media === c.pending)) c.pending.close(); } catch {}
+    stopShare(c, true); closeViewer(c);
     c.local?.getTracks().forEach((t) => t.stop());
-    if (c.audio) c.audio.srcObject = null;
     const secs = c.started ? Math.round((Date.now() - c.started) / 1000) : 0;
-    fapi({ action: "call_log", key: c.key, name: c.name, dir: c.dir, secs, declined: !!c.declined, missed: c.dir === "in" && !c.started && !c.declined }).catch(() => {});
+    const name = c.names.length > 1 ? c.names.slice(0, 4).join(", ") : c.name;
+    fapi({ action: "call_log", key: c.key, name, dir: c.dir, secs, declined: !!c.declined, missed: c.dir === "in" && !c.started && !c.declined }).catch(() => {});
     paintTop(); if (autoOpened) openPop(false); else renderCalls();
     toast(msg || (secs ? `Call ended · ${callDur(secs)}` : c.dir === "in" && !c.declined ? `Missed call from ${c.name}` : "Call ended"), 4000);
     if (wakeOn && state === "idle" && !micMuted) setState("sleeping");
   }
+  // room news over the data links
+  function onRoomData(key, m) {
+    if (!call || (m.room && m.room !== call.room)) return;
+    const mem = call.members.get(key);
+    if (m.t === "member" && mem && mem.state === "talking") {
+      const nk = normKey(m.key); if (!nk || nk === FD().key) return;
+      call.expect.set(nk, String(m.name || nk).slice(0, 40)); linkTo(nk);
+    } else if (m.t === "peers" && mem && mem.state === "talking") {
+      for (const x of (Array.isArray(m.list) ? m.list : []).slice(0, MAX_OTHERS)) {
+        const nk = normKey(x.key); if (!nk || nk === FD().key || call.members.has(nk)) continue;
+        call.expect.set(nk, String(x.name || nk).slice(0, 40)); dialMember(nk, String(x.name || nk).slice(0, 40), true);
+      }
+    } else if (m.t === "screen-off" && call.viewing?.key === key) closeViewer();
+    else if (["hangup", "decline", "busy"].includes(m.t)) {
+      if (!mem && !(call.state === "ringing" && call.key === key)) return;
+      if (call.state === "ringing" && call.key === key) { endCall(); return; }   // the caller gave up
+      if (m.t === "decline" && call.members.size === 1) call.declined = true;
+      removeMember(key, m.t === "busy" ? `${mem.name} is on another call` : m.t === "decline" ? `${mem.name} can't talk right now` : null);
+    }
+  }
+
+  // ---- screen sharing
+  const canShare = () => !!navigator.mediaDevices?.getDisplayMedia;
+  async function startShare() {
+    if (!call || call.state !== "talking" || call.screen) return;
+    if (!canShare()) { toast("This browser can't share the screen"); return; }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: true, systemAudio: "include", selfBrowserSurface: "exclude" });
+    } catch (e) { if (e && e.name !== "NotAllowedError") toast("Couldn't share the screen: " + e.message); return; }
+    if (!call || call.state !== "talking") { stream.getTracks().forEach((t) => t.stop()); return; }
+    call.screen = { stream, calls: new Map() };
+    const v = stream.getVideoTracks()[0]; if (v) { v.contentHint = "detail"; v.addEventListener("ended", () => stopShare()); }
+    talkingMembers().forEach(shareTo);
+    toast(stream.getAudioTracks().length ? "Sharing your screen with sound" : "Sharing your screen (no sound: pick a tab or the whole screen and turn on “Share audio”)", 6000);
+    renderCalls();
+  }
+  function shareTo(m) {
+    if (!call?.screen || call.screen.calls.has(m.key)) return;
+    const sc = peer.call(m.pid, call.screen.stream, { metadata: { key: FD().key, name: FD().name, room: call.room, kind: "screen" } });
+    call.screen.calls.set(m.key, sc);
+    sc.on("close", () => { if (call?.screen?.calls.get(m.key) === sc) call.screen.calls.delete(m.key); });
+    sc.on("error", () => {});
+  }
+  function stopShare(c = call, quiet = false) {
+    if (!c?.screen) return;
+    const s = c.screen; c.screen = null;
+    s.stream.getTracks().forEach((t) => t.stop());
+    for (const [k, sc] of s.calls) { try { sc.close(); } catch {} if (!quiet) sendTo(k, { t: "screen-off", room: c.room }); }
+    if (!quiet) { toast("Stopped sharing your screen"); renderCalls(); }
+  }
+  function incomingScreen(media, key) {
+    const md = media.metadata || {};
+    const m = call?.members.get(key);
+    if (!call || md.room !== call.room || !m || m.state !== "talking") { try { media.close(); } catch {} return; }
+    media.on("stream", (stream) => { if (call && call.members.get(key) === m) openViewer(key, m.name, media, stream); });
+    media.on("close", () => { if (call?.viewing?.media === media) closeViewer(); });
+    media.on("error", () => {});
+    media.answer();   // watch only: nothing is sent back
+  }
+  const viewer = document.createElement("div");
+  viewer.className = "screen-view"; viewer.hidden = true;
+  viewer.innerHTML = `<div class="sv-bar"><i class="sv-live"></i><b class="sv-name"></b><span class="sv-sp"></span>
+      <button type="button" class="sv-b" data-sv="size" title="Make it small / big"></button>
+      <button type="button" class="sv-b" data-sv="full" title="Full screen"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+    <video class="sv-video" autoplay playsinline></video>`;
+  document.body.appendChild(viewer);
+  const svVideo = viewer.querySelector("video");
+  const SV_SMALL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>';
+  const SV_BIG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+  function paintViewerSize() { viewer.querySelector('[data-sv="size"]').innerHTML = viewer.classList.contains("mini") ? SV_BIG : SV_SMALL; }
+  function openViewer(key, name, media, stream) {
+    if (!call) return;
+    call.viewing = { key, media, stream };
+    viewer.querySelector(".sv-name").textContent = `${name}'s screen`;
+    svVideo.srcObject = stream; svVideo.play().catch(() => {});
+    viewer.classList.remove("mini"); paintViewerSize(); viewer.hidden = false;
+    toast(`${name} is sharing their screen`, 3500);
+    if (popOpen && !callPop.matches(":hover") && !callWrap.matches(":hover") && call.state === "talking") openPop(false);   // don't cover the screen
+    else renderCalls();
+  }
+  function closeViewer(c = call) {
+    if (document.fullscreenElement === viewer) document.exitFullscreen().catch(() => {});
+    if (c?.viewing) { try { c.viewing.media.close(); } catch {} c.viewing = null; }
+    svVideo.srcObject = null; viewer.hidden = true;
+    if (c && c === call) renderCalls();
+  }
+  viewer.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sv]");
+    if (!b) { if (viewer.classList.contains("mini")) { viewer.classList.remove("mini"); paintViewerSize(); } return; }
+    if (b.dataset.sv === "size") { viewer.classList.toggle("mini"); paintViewerSize(); renderCalls(); }
+    else if (b.dataset.sv === "full") { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else viewer.requestFullscreen?.().catch(() => {}); }
+  });
   let ringT = null;
   function ringtone(kind) {   // ring = incoming (two quick tones), back = outgoing ringback (soft, long)
     clearInterval(ringT); ringT = null; if (!kind) return;
@@ -2328,6 +2503,8 @@
     send: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>',
     trash: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
     gear: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+    screen: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M9 10l3-3 3 3M12 7v6"/></svg>',
+    addp: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>',
     plus: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>',
   };
   let popOpen = false, autoOpened = false, cview = "friends", hideT = null;
@@ -2395,31 +2572,60 @@
     paintTop();
     if (!call) return;
     if (!popOpen) openPop(true, true);
-    const live = callPop.querySelector(".cp-live");
-    if (live && call.state === "talking") {   // just tick the timer: don't rebuild the panel every second
-      live.querySelector(".cp-lstate").textContent = callDur(Math.round((Date.now() - call.started) / 1000)) + (call.muted ? " · muted" : "");
-      live.querySelector('[data-cb="mute"]').outerHTML = muteBtn();
-      return;
-    }
     renderCalls();
   }
-  const muteBtn = () => `<button class="cp-round ${call.muted ? "on" : ""}" data-cb="mute" title="${call.muted ? "Unmute" : "Mute"}">${call.muted ? IC.micOff : IC.mic}<small>${call.muted ? "Unmute" : "Mute"}</small></button>`;
+  function tickCall() {   // once a second: just the timer, don't rebuild the panel
+    paintTop();
+    const el = callPop.querySelector(".cp-live .cp-lstate");
+    if (el && call?.state === "talking") el.textContent = liveState();
+  }
+  const liveState = () => {
+    if (!call) return "";
+    if (call.state !== "talking") return { ringing: call.stranger ? "Incoming call · not a friend" : call.withNames?.length ? `Group call with ${call.withNames.join(", ")}` : "Incoming Zoro call…", calling: "Calling…", connecting: "Connecting…" }[call.state];
+    const n = call.members.size;
+    return callDur(Math.round((Date.now() - call.started) / 1000)) + (n > 1 ? ` · ${n + 1} people` : "") + (call.muted ? " · muted" : "");
+  };
+  const roundBtn = (cb, icon, label, cls = "") => `<button class="cp-round ${cls}" data-cb="${cb}" title="${label}">${icon}<small>${label}</small></button>`;
   function liveCard() {
     if (!call) return "";
-    const st = { ringing: call.stranger ? "Incoming call · not a friend" : "Incoming Zoro call…", calling: "Calling…", connecting: "Connecting…",
-                 talking: callDur(Math.round((Date.now() - (call.started || Date.now())) / 1000)) + (call.muted ? " · muted" : "") }[call.state];
     const ring = call.state === "ringing" || call.state === "calling";
-    const btns = call.state === "ringing"
-      ? `<button class="cp-round no" data-cb="decline" title="Decline">${IC.hang}<small>Decline</small></button><button class="cp-round ok wiggle" data-cb="answer" title="Answer">${IC.phone}<small>Answer</small></button>`
-      : `${muteBtn()}<button class="cp-round no" data-cb="hangup" title="End call">${IC.hang}<small>End</small></button>`;
-    return `<div class="cp-live ${call.state}" style="--h:${hueOf(call.key)}">
-      <div class="cp-lav ${ring ? "pulse" : ""}">${avatarOf(call.name, call.key, "xl")}</div>
-      <div class="cp-lname">${esc(call.name)}</div><div class="cp-lstate">${esc(st)}</div>
-      <div class="cp-lbtns">${btns}</div></div>`;
+    const mem = [...call.members.values()];
+    const group = mem.length > 1;
+    const title = group ? "Group call" : call.name;
+    let btns;
+    if (call.state === "ringing") btns = roundBtn("decline", IC.hang, "Decline", "no") + roundBtn("answer", IC.phone, "Answer", "ok wiggle");
+    else {
+      btns = roundBtn("mute", call.muted ? IC.micOff : IC.mic, call.muted ? "Unmute" : "Mute", call.muted ? "on" : "");
+      if (call.state === "talking") {
+        if (canShare()) btns += roundBtn("share", IC.screen, call.screen ? "Stop share" : "Share", call.screen ? "on" : "");
+        if (mem.length < MAX_OTHERS) btns += roundBtn("pick", IC.addp, "Add", call.picking ? "on" : "");
+      }
+      btns += roundBtn("hangup", IC.hang, "End", "no");
+    }
+    const people = group || call.state === "talking" ? `<div class="cp-people">${mem.map((m) => `<div class="cp-pm ${m.state}" title="${esc(m.name)}${m.state === "talking" ? "" : " · " + (m.state === "calling" ? "ringing…" : "connecting…")}">
+        ${avatarOf(m.name, m.key, "sm")}<small>${esc(m.name.split(" ")[0])}</small>${call.viewing?.key === m.key ? `<i class="cp-pscreen" title="Sharing their screen">${IC.screen}</i>` : ""}</div>`).join("")}</div>` : "";
+    let pick = "";
+    if (call.picking && call.state === "talking") {
+      const can = FD().friends.filter((f) => !call.members.has(f.key)).sort((a, b) => online.has(b.key) - online.has(a.key) || a.name.localeCompare(b.name));
+      pick = `<div class="cp-pick"><div class="cp-sub">Add to this call</div>${can.length ? can.map((f) => `<div class="cp-row" data-cb="add" data-k="${esc(f.key)}" title="Add ${esc(f.name)}">${avatarOf(f.name, f.key, "sm", online.has(f.key) ? "on" : "")}
+          <div class="cp-rt"><b>${esc(f.name)}</b><small>${online.has(f.key) ? "online" : "offline"}</small></div><span class="cp-pill ok">Add</span></div>`).join("") : `<div class="cp-empty">No other friends to add</div>`}</div>`;
+    }
+    const sharing = call.screen ? `<div class="cp-sharing"><i></i>You're sharing your screen${call.screen.stream.getAudioTracks().length ? " with sound" : ""}<button class="cp-pill" data-cb="share">Stop</button></div>` : "";
+    const watching = call.viewing && viewer.classList.contains("mini") ? `<div class="cp-sharing view"><i></i>Watching a shared screen<button class="cp-pill" data-cb="view">Show</button></div>` : "";
+    return `<div class="cp-live ${call.state} ${group ? "group" : ""}" style="--h:${hueOf(call.key)}">
+      ${group ? "" : `<div class="cp-lav ${ring ? "pulse" : ""}">${avatarOf(call.name, call.key, "xl")}</div>`}
+      <div class="cp-lname">${esc(title)}</div><div class="cp-lstate">${esc(liveState())}</div>
+      ${group ? people : ""}${sharing}${watching}
+      <div class="cp-lbtns">${btns}</div>${pick}</div>`;
   }
   callPop.addEventListener("click", (e) => {
     const b = e.target.closest("[data-cb]"); if (!b) return;
-    ({ answer: answerCall, decline: declineCall, hangup: hangUp, mute: toggleMute })[b.dataset.cb]?.();
+    const cb = b.dataset.cb;
+    if (cb === "share") { if (call?.screen) stopShare(); else startShare(); return; }
+    if (cb === "pick") { if (call) { call.picking = !call.picking; renderCalls(); } return; }
+    if (cb === "add") { addToCall(b.dataset.k); return; }
+    if (cb === "view") { viewer.classList.remove("mini"); paintViewerSize(); renderCalls(); return; }
+    ({ answer: answerCall, decline: declineCall, hangup: hangUp, mute: toggleCallMute })[cb]?.();
   });
 
   // ---- panel contents

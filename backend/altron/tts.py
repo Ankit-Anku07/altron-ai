@@ -107,7 +107,7 @@ def _piper_voices():
         vid = f.stem                                   # e.g. hi_IN-pratham-medium
         parts = vid.split("-")
         try:
-            lang = json.loads(meta.read_text()).get("language", {}).get("family") or parts[0][:2]
+            lang = json.loads(meta.read_text("utf-8")).get("language", {}).get("family") or parts[0][:2]
         except (ValueError, OSError):
             lang = parts[0][:2]
         speaker = parts[1] if len(parts) > 1 else vid

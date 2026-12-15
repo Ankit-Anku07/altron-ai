@@ -24,10 +24,18 @@ def serve():
     import uvicorn
     parent = os.environ.get("ALTRON_SUPERVISOR_PID")
     if parent:   # if run.py is killed, don't leave the server running on its own
+        # Ask whether run.py is still alive. Don't compare os.getppid(): on Windows a venv's python.exe is a
+        # launcher that starts the real interpreter, so our parent is the launcher, not run.py.
+        try:
+            import psutil
+            alive = lambda: psutil.pid_exists(int(parent))
+        except ImportError:
+            alive = (lambda: True) if sys.platform.startswith("win") else (lambda: str(os.getppid()) == parent)
+
         def watch():
             while True:
                 time.sleep(2)
-                if str(os.getppid()) != parent:
+                if not alive():
                     os._exit(0)
         threading.Thread(target=watch, daemon=True).start()
     if os.environ.get("ALTRON_NO_BROWSER") != "1":
@@ -104,6 +112,12 @@ def supervise():
 
 
 if __name__ == "__main__":
+    # Windows consoles often use cp1252: printing Hindi or emoji in an error message would crash instead of logging it
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     if os.environ.get("ALTRON_CHILD") == "1":
         serve()
     else:

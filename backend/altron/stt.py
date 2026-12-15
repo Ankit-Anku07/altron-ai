@@ -10,6 +10,7 @@ import threading
 from . import config
 
 _model = None
+_error = ""      # why Whisper couldn't load (e.g. Windows Smart App Control blocked its DLL); "" when fine
 _lock = threading.Lock()
 
 WAKE_RE = re.compile(r"\b(hey|hi|hello|ok|okay|he|hai|ए|हे|हाय)?[\s,]*(altron|ultron|alton|altran|al tron|all tron|"
@@ -17,14 +18,31 @@ WAKE_RE = re.compile(r"\b(hey|hi|hello|ok|okay|he|hai|ए|हे|हाय)?[\s,
 SLEEP_RE = re.compile(r"\b(bye|goodbye|bye bye|बाय|अलविदा)[\s,]*(altron|ultron|alton|ऑल्ट्रॉन|आल्ट्रॉन|अल्ट्रॉन)?", re.I)
 
 
+def _why(e):
+    t = str(e)
+    if "Application Control" in t or "blocked" in t.lower():
+        return ("Windows blocked the speech engine (Smart App Control). Voice input is off, typing still works. "
+                "See the README section 'Windows: voice input is blocked'.")
+    return "The speech engine couldn't start, so voice input is off (typing still works): %s" % t[:200]
+
+
 def model():
-    global _model
+    global _model, _error
     with _lock:
         if _model is None:
-            from faster_whisper import WhisperModel
-            _model = WhisperModel(config.WHISPER_MODEL, device="cpu", compute_type="int8",
-                                  cpu_threads=min(4, max(2, (os.cpu_count() or 4) // 2)))
+            try:
+                from faster_whisper import WhisperModel
+                _model = WhisperModel(config.WHISPER_MODEL, device="cpu", compute_type="int8",
+                                      cpu_threads=min(4, max(2, (os.cpu_count() or 4) // 2)))
+                _error = ""
+            except Exception as e:   # ImportError / OSError from a blocked or missing DLL
+                _error = _why(e)
+                raise RuntimeError(_error) from e
         return _model
+
+
+def error():
+    return _error
 
 
 def ready():
@@ -33,10 +51,13 @@ def ready():
 
 def warm_up():
     def go():
-        import numpy as np
-        m = model()
-        with _lock:
-            list(m.transcribe(np.zeros(16000, dtype="float32"), language="en", beam_size=1)[0])
+        try:
+            import numpy as np
+            m = model()
+            with _lock:
+                list(m.transcribe(np.zeros(16000, dtype="float32"), language="en", beam_size=1)[0])
+        except Exception as e:
+            print("speech:", _error or e)
     threading.Thread(target=go, daemon=True).start()
 
 
@@ -51,18 +72,27 @@ def transcribe_wake(audio_bytes, language="auto", suffix=".webm"):
 
 def transcribe(audio_bytes, language="auto", suffix=".webm", max_seconds=30):
     """Returns {'text': str, 'lang': 'hi'|'en'}."""
-    from faster_whisper import decode_audio
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as f:
-        f.write(audio_bytes)
-        f.flush()
+    try:
+        m = model()
+        from faster_whisper import decode_audio
+    except Exception:
+        return {"text": "", "lang": "en", "error": _error}
+    # delete=False: Windows can't open a temp file a second time while it's still open
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(audio_bytes)
+        audio = decode_audio(path)
+    except Exception:
+        return {"text": "", "lang": "en"}
+    finally:
         try:
-            audio = decode_audio(f.name)
-        except Exception:
-            return {"text": "", "lang": "en"}
+            os.unlink(path)
+        except OSError:
+            pass
     if len(audio) < 16000 * 0.3:      # under 0.3 s: nothing said
         return {"text": "", "lang": "en"}
     audio = audio[: int(16000 * max_seconds)]
-    m = model()
     with _lock:
         def run(lang):
             # A tiny hint with the name only: longer prompts get copied into the text.
