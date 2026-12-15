@@ -88,4 +88,4 @@ def run(name, args, ctx):
 
 def load_all():
     # Importing registers the tools.
-    from . import system, control, comms, media, schedule, files, web, coding, home, memory, studio  # noqa: F401
+    from . import system, control, comms, media, schedule, files, web, coding, home, memory, studio, learning  # noqa: F401

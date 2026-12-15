@@ -28,7 +28,7 @@ LOCAL_TOOLS = [
     "dark_mode", "system_info", "media_key", "play_youtube", "play_local_music", "set_alarm", "set_timer",
     "set_reminder", "list_reminders", "cancel_reminder", "remember", "recall", "forget", "save_note",
     "search_notes", "find_files", "open_file", "whatsapp_message", "phone_call", "send_sms", "save_contact",
-    "find_contact", "run_routine", "save_routine", "set_persona", "go_to_sleep", "create_word", "create_pdf",
+    "find_contact", "run_routine", "save_routine", "learn_lesson", "set_persona", "go_to_sleep", "create_word", "create_pdf",
     "weather", "news_headlines", "navigate", "map_search", "look_at_screen", "look_through_camera",
     "smart_home", "read_notifications", "code_agent", "click", "type_text", "press_keys", "scroll",
 ]
@@ -141,6 +141,8 @@ def _system():
         s["language"], "Reply in the same language the person used (Hindi in Devanagari, Hinglish, or English).")
     return ("You are " + config.ai_name() + ", a voice assistant running fully offline on the person's " + osys.MACHINE + ". You control it with "
             "tools. " + config.owner_note() + " Style: %s%s\n%s\n\n"
+            "Lessons the person taught you (always follow): %s\n"
+            "If they correct you or say how to do it next time, add a learn_lesson action with one short rule.\n\n"
             "Answer ONLY with JSON: {\"actions\": [{\"tool\": name, \"args\": {...}}], \"reply\": text}.\n"
             "- If the person wants something DONE, list the tool calls in order in actions (several are fine) and "
             "set reply to \"\". Use exact argument names from the list below.\n"
@@ -152,7 +154,7 @@ def _system():
             "- 'note down / remember that X' -> remember. 'remind me' -> set_reminder. 'wake me' -> set_alarm.\n"
             "- Times are local ISO like 2026-12-14T06:15:00 (quarter past six = 06:15, half past = :30).\n\n"
             "TOOLS:\n%s\n\nThe person's name: %s\nKnown facts about the person:\n%s"
-            % (PERSONA_STYLE.get(s["persona"], ""), unfiltered_note(), lang, _catalog(), s.get("user_name") or "unknown",
+            % (PERSONA_STYLE.get(s["persona"], ""), unfiltered_note(), lang, _lessons(), _catalog(), s.get("user_name") or "unknown",
                mem_tools.memory_text()))
 
 
@@ -212,6 +214,11 @@ def handle(text, ctx=None):
         _history.extend([{"role": "user", "content": text}, {"role": "assistant", "content": final}])
         del _history[:-8]
         return final
+
+
+def _lessons():
+    from .tools import learning
+    return " | ".join(x["lesson"] for x in learning.lessons()[-15:]) or "none yet"
 
 
 def ensure_running():

@@ -67,6 +67,33 @@
     feed.appendChild(d); scrollFeed();
     return d;
   }
+  // 👍 / 👎 under replies. A 👎 with a note becomes a lesson the assistant follows from then on.
+  const fbInfo = new WeakMap();
+  function addFeedback(el, asked, reply) {
+    fbInfo.set(el, { asked, reply });
+    const f = document.createElement("span");
+    f.className = "fb";
+    f.innerHTML = `<button type="button" data-fb="up" title="Good answer" aria-label="Good answer">👍</button><button type="button" data-fb="down" title="Not right — teach me" aria-label="Not right">👎</button>`;
+    el.appendChild(f);
+  }
+  async function sendFeedback(el, good, note = "") {
+    const info = fbInfo.get(el) || {};
+    try {
+      const r = await api("/api/feedback", { body: { good, asked: info.asked || "", reply: info.reply || "", note } });
+      el.querySelector(".fb").innerHTML = `<span class="fb-done">${good ? "👍 Thanks!" : r.result === "lesson" ? "✓ Lesson learned" : "👎 Noted"}</span>`;
+      if (r.result === "lesson") { toast("Lesson learned. I'll do it that way from now on."); refresh(); }
+    } catch (e) { toast(e.message); }
+  }
+  feed.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-fb]"); if (!b) return;
+    const el = b.closest(".msg");
+    if (b.dataset.fb === "up") { sendFeedback(el, true); return; }
+    if (b.dataset.fb === "send") { sendFeedback(el, false, el.querySelector(".fb input").value.trim()); return; }
+    el.querySelector(".fb").innerHTML = `<span class="fb-form"><input type="text" maxlength="280" placeholder="What should I do instead? e.g. “Reply in Hinglish”"><button type="button" data-fb="send">Teach</button></span>`;
+    const inp = el.querySelector(".fb input"); inp.focus();
+    inp.addEventListener("keydown", (k) => { k.stopPropagation(); if (k.key === "Enter") sendFeedback(el, false, inp.value.trim()); if (k.key === "Escape") sendFeedback(el, false, ""); });
+  });
+
   const acts = new Map();
   function activity(ev) {
     const key = ev.session + "|" + ev.name + "|" + ev.label;
@@ -156,6 +183,11 @@
       h += S.memory.length ? S.memory.slice().reverse().map((m) => `<div class="item"><div class="ic">🧠</div><div class="tx"><div class="t1">${esc(m.fact)}</div><div class="t2">${esc(m.at)}</div></div>
         <button class="x" data-del-mem="${esc(m.id)}" aria-label="Forget">✕</button></div>`).join("")
         : `<div class="tip">Say <b>“Remember I like dark-roast coffee”</b>. I'll keep it across chats.</div>`;
+      h += `<div class="sec-title">Lessons I learned</div>`;
+      h += (S.lessons || []).slice().reverse().map((l) => `<div class="item"><div class="ic">💡</div><div class="tx"><div class="t1" title="${esc(l.lesson)}">${esc(l.lesson)}</div><div class="t2">${esc(l.at)}${l.source === "👎" ? " · from 👎" : ""}</div></div>
+        <button class="x" data-del-lesson="${esc(l.id)}" aria-label="Remove lesson">✕</button></div>`).join("");
+      h += `<div class="addrow"><input id="lessonIn" maxlength="280" placeholder="Teach a rule, e.g. Always call me Anku"><button class="run" id="lessonAdd">Teach</button></div>`;
+      h += `<div class="tip">Correct me any time (<b>“Galat, next time YouTube pe chalana”</b>) or tap 👎 under a reply, and I'll remember the rule.</div>`;
       h += `<div class="sec-title">Second brain</div><div class="tip">Put Markdown notes in <b>${esc(S.output_dir)}/Brain</b>. I read <b>about-me.md</b> every chat and can search the rest.</div>`;
     } else if (tab === "routines") {
       const names = Object.keys(S.routines);
@@ -182,10 +214,19 @@
       if (t.dataset.delMem) S = await api("/api/memory/" + encodeURIComponent(t.dataset.delMem), { method: "DELETE" });
       if (t.dataset.delRt) S = await api("/api/routines/" + encodeURIComponent(t.dataset.delRt), { method: "DELETE" });
       if (t.dataset.delCt) S = await api("/api/contacts/" + encodeURIComponent(t.dataset.delCt), { method: "DELETE" });
+      if (t.dataset.delLesson) { await api("/api/lessons", { body: { delete: t.dataset.delLesson } }); await refresh(); }
+      if (t.id === "lessonAdd") { await addLessonTyped(); return; }
       if (t.dataset.run) { await api("/api/routines/" + encodeURIComponent(t.dataset.run) + "/run", { method: "POST" }); toast("Running " + t.dataset.run); }
     } catch (err) { toast(err.message); }
     renderTab();
   });
+
+  async function addLessonTyped() {
+    const v = $("#lessonIn")?.value.trim(); if (!v) return;
+    try { const r = await api("/api/lessons", { body: { lesson: v } }); toast(r.ok ? "Lesson saved" : "I already know that one"); await refresh(); }
+    catch (e) { toast(e.message); }
+  }
+  $("#tabBody").addEventListener("keydown", (e) => { if (e.target.id === "lessonIn") { e.stopPropagation(); if (e.key === "Enter") addLessonTyped(); } });
 
   // ---------------------------------------------------------------- mute
   function paintUnc() { $("#uncPill").hidden = !S.settings.uncensored; document.body.classList.toggle("uncensored", !!S.settings.uncensored); }
@@ -397,6 +438,68 @@
       <div class="row"><div class="l"><b>Reset voice</b><small>Back to the defaults: Kokoro Heart (offline, active), Arjun saved as the real voice, normal speed.</small></div>
         <button class="btn" id="voiceReset">Reset</button></div>`;
   }
+  const SD_STATE = { working: ["⟳", "Working"], ready: ["✨", "Ready for review"], applied: ["✓", "Applied"], failed: ["!", "Failed"],
+                     discarded: ["✕", "Discarded"], undone: ["↺", "Undone"] };
+  function selfdevBlock() {
+    const list = (S.selfdev || []).slice().reverse();
+    const last = S.selfdev_last;
+    const canUndo = last && last.id && !last.undone;
+    return `<div class="sec-title">Self-improve</div>
+      <div class="row col"><div class="l"><b>Teach ${esc(AI())} a new skill</b><small>Describe a feature or a fix. ${esc(AI())} writes it in a separate copy of its own code (with OpenCode), tests it, and shows you every change here. Nothing changes until you press Apply, and you can undo it.</small></div>
+        ${S.selfdev_blocked ? `<div class="vstatus warn">Not available: ${esc(S.selfdev_blocked)}</div>`
+          : `<div class="azform"><input id="sdReq" maxlength="2000" placeholder="e.g. Add a tool that tells a short Hindi joke"><button class="btn" id="sdStart">Start</button></div>`}</div>
+      ${last?.rolled_back ? `<div class="vstatus warn">The last update wouldn't start, so it was undone automatically.</div>` : ""}
+      ${list.map((p) => `<div class="item sd ${p.state}"><div class="ic">${SD_STATE[p.state]?.[0] || "•"}</div><div class="tx"><div class="t1" title="${esc(p.request)}">${esc(p.request)}</div>
+        <div class="t2" title="${esc(p.note || "")}">${esc(SD_STATE[p.state]?.[1] || p.state)}${p.note ? " · " + esc(p.note) : ""}</div></div>
+        ${p.state === "ready" ? `<button class="run" data-sd-review="${esc(p.id)}">Review</button><button class="x" data-sd-discard="${esc(p.id)}" aria-label="Discard">✕</button>` : ""}</div>`).join("")}
+      ${canUndo ? `<div class="row"><div class="l"><b>Undo last update</b><small>Go back to the code from before “${esc(((S.selfdev || []).find((p) => p.id === last.id)?.request || "the last change").slice(0, 60))}”.</small></div><button class="btn" id="sdUndo">Undo</button></div>` : ""}`;
+  }
+  async function reviewSelfdev(id) {
+    let p;
+    try { p = await api("/api/selfdev/" + encodeURIComponent(id)); } catch (e) { toast(e.message); return; }
+    const lines = (p.diff || "").split("\n").map((l) => `<span class="${/^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : /^(diff|@@|\+\+\+|---)/.test(l) ? "hd" : ""}">${esc(l)}</span>`).join("\n");
+    const ov = document.createElement("div");
+    ov.className = "overlay"; ov.id = "sdReview";
+    ov.innerHTML = `<div class="dialog sdbox" role="dialog" aria-label="Review self-improvement">
+      <div class="dialog-kicker">${esc(AI())} wants to change its own code</div>
+      <div class="dialog-text">${esc(p.request)}</div>
+      <div class="dialog-sub">${esc(p.note || "")}</div>
+      <div class="sdstat">${esc(p.stat || "")}${p.model ? " · written by " + esc(p.model) : ""} · tests passed</div>
+      <pre class="diff">${lines}</pre>
+      <div class="dialog-actions"><button class="btn ghost" data-sd-close>Close</button><button class="btn ghost" data-sd-discard="${esc(id)}">Discard</button><button class="btn primary" data-sd-apply="${esc(id)}">Apply &amp; restart</button></div></div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest("[data-sd-close]")) ov.remove(); else selfdevClick(e); });
+  }
+  async function selfdevClick(e) {
+    const t = e.target.closest("button"); if (!t) return false;
+    try {
+      if (t.id === "sdStart") {
+        const req = $("#sdReq").value.trim(); if (!req) { toast("Describe what to add or fix first"); return true; }
+        await api("/api/selfdev", { body: { action: "start", request: req } });
+        toast("Working on it in the background. I'll tell you when it's ready to review."); await refresh(); renderSettings(); return true;
+      }
+      if (t.dataset.sdReview) { reviewSelfdev(t.dataset.sdReview); return true; }
+      if (t.dataset.sdDiscard) { await api("/api/selfdev", { body: { action: "discard", id: t.dataset.sdDiscard } }); $("#sdReview")?.remove(); toast("Discarded"); await refresh(); renderSettings(); return true; }
+      if (t.dataset.sdApply) { t.disabled = true; await api("/api/selfdev", { body: { action: "apply", id: t.dataset.sdApply } }); $("#sdReview")?.remove(); showRestarting("Applying the update and restarting…"); return true; }
+      if (t.id === "sdUndo") { if (!confirm("Undo the last update to " + AI() + "'s code and restart?")) return true; await api("/api/selfdev", { body: { action: "undo" } }); showRestarting("Undoing the update and restarting…"); return true; }
+    } catch (err) { t.disabled = false; toast(err.message); return true; }
+    return false;
+  }
+  let restarting = false;
+  function showRestarting(msg) {
+    if (restarting) return; restarting = true;
+    const ov = document.createElement("div");
+    ov.className = "overlay"; ov.innerHTML = `<div class="dialog" role="alertdialog"><div class="dialog-kicker">${esc(AI())}</div><div class="dialog-text">${esc(msg || "Restarting…")}</div><div class="dialog-sub">The page reloads by itself in a few seconds.</div></div>`;
+    document.body.appendChild(ov);
+    const started = Date.now();
+    const poll = async () => {
+      if (Date.now() - started > 120000) { ov.querySelector(".dialog-sub").textContent = "This is taking long. Check the terminal where Altron runs, then reload."; return; }
+      try { const r = await fetch("/", { cache: "no-store" }); const html = await r.text(); if (r.ok && !html.includes(TOKEN)) { location.reload(); return; } } catch (e) { /* still restarting */ }
+      setTimeout(poll, 1000);
+    };
+    setTimeout(poll, 2500);
+  }
+
   function renderSettings() {
     if (!S) { $("#drawerBody").innerHTML = `<div class="vstatus">Loading settings…</div>`; return; }   // refresh() re-renders once state arrives
     if (S.voice_usage) { voiceUsage = S.voice_usage; paintVoiceMeter(); }   // fresh numbers after connect / set balance
@@ -417,6 +520,7 @@
         <select data-set-sel="effort"><option>low</option><option>medium</option><option>high</option></select></div>
       ${sw("uncensored", "Uncensored mode (18+)", "No filter: swearing, dark humour, roasts, blunt opinions and adult topics, with no lectures or disclaimers. Claude and Gemini keep their own built-in limits. " +
         (S.local.uncensored_ready ? "Offline it uses " + esc(S.local.uncensored_model) + ", an uncensored local model." : "For fully unfiltered offline replies, install an uncensored local model: <b>ollama pull " + esc(S.local.uncensored_model || "dolphin3") + "</b>"), true)}
+      ${selfdevBlock()}
       <div class="sec-title">Identity</div>
       <div class="row"><div class="l"><b>Assistant name</b><small>What the assistant is called. Just saying the name wakes it (“Hey” is optional; “Altron” always works).</small></div>
         <input type="text" data-set-text="ai_name" maxlength="24" value="${esc(AI())}" placeholder="Altron"></div>
@@ -432,10 +536,10 @@
         Local AI: ${S.local.available ? esc(S.local.model) + " ready" + (S.local.vision ? " · vision " + esc(S.local.vision) : " · no vision model") : "not ready — install Ollama and run <b>ollama pull " + esc(S.local.model) + "</b>"}<br>
         Speech: Whisper ${esc(S.whisper)} ${S.stt_ready ? "ready" : "loading (first run downloads it)"} · Smart home ${S.smart_home ? "connected" : "not set up"}</small></div></div>
       <div class="row"><div class="l"><b>Fresh start</b><small>Forget this conversation (memories stay).</small></div><button class="btn" id="resetBtn">New chat</button></div>
-      <div class="sec-title">macOS permissions</div>
+      ${IS_MAC() ? `<div class="sec-title">macOS permissions</div>
       <div class="tip">System Settings → Privacy &amp; Security, then allow the app you started ${esc(AI())} from (Terminal or VS Code):
         <b>Microphone</b> (in the browser), <b>Screen Recording</b> (to see the screen), <b>Accessibility</b> (to click and type),
-        <b>Automation</b> (WhatsApp, Messages, Mail, Calendar), <b>Contacts</b>, and <b>Full Disk Access</b> only if you want notifications read aloud.</div>`;
+        <b>Automation</b> (WhatsApp, Messages, Mail, Calendar), <b>Contacts</b>, and <b>Full Disk Access</b> only if you want notifications read aloud.</div>` : ""}`;
     $("#ttsSel").value = ttsEngine;
     $("#drawerBody").querySelector('[data-set-sel="effort"]').value = s.effort;
     $("#drawerBody").querySelector('[data-set-sel="brain"]').value = s.brain;
@@ -448,7 +552,7 @@
   });
   $("#drawerBody").addEventListener("change", async (e) => {
     const t = e.target;
-    if (t.id === "azKey" || t.id === "azRegion" || t.id === "oaKey" || t.id === "svKey" || t.id === "svBal") return;
+    if (t.id === "azKey" || t.id === "azRegion" || t.id === "oaKey" || t.id === "svKey" || t.id === "svBal" || t.id === "sdReq") return;
     if (t.id === "ttsSel") { ttsEngine = t.value; localStorage.setItem("altron_tts", ttsEngine); return; }
     if (t.id === "voiceEn" || t.id === "voiceHi") {
       voicePrefs[t.id === "voiceEn" ? "en" : "hi"] = t.value; voicePrefs.mode = "offline"; saveVoicePrefs();
@@ -466,6 +570,7 @@
     toast("Saved");
   });
   $("#drawerBody").addEventListener("click", async (e) => {
+    if (e.target.closest("#sdStart, [data-sd-review], [data-sd-discard], #sdUndo")) { selfdevClick(e); return; }
     const vt = e.target.closest("[data-vtab]");
     if (vt) { voiceView = vt.dataset.vtab; renderSettings(); return; }
     const tr = e.target.closest("[data-test-real]");
@@ -527,7 +632,7 @@
     } else toast(pr.name + " is active");
     renderSettings();
   }
-  $("#drawerBody").addEventListener("keydown", (e) => { const c = e.target.closest?.("[data-real]"); if (c && (e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); chooseReal(c.dataset.real); } });
+  $("#drawerBody").addEventListener("keydown", (e) => { if (e.target.id === "sdReq" && e.key === "Enter") { selfdevClick({ target: $("#sdStart") }); return; } const c = e.target.closest?.("[data-real]"); if (c && (e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); chooseReal(c.dataset.real); } });
   $("#newChatBtn").addEventListener("click", async () => { await api("/api/new-chat", { method: "POST" }); feed.innerHTML = ""; emptyFeed(); setChatClosed(false); toast("New chat"); });
   function emptyFeed() { feed.innerHTML = `<div class="empty">Talk or type in Hindi or English.<br>Try “${esc(AI())}, play some Arijit Singh”.</div>`; }
 
@@ -814,7 +919,8 @@
     try {
       const r = await api("/api/chat", { body: { text } });
       if (r.reply) {
-        addMsg("bot", r.reply, r.mode === "offline" ? "offline basics" : r.mode === "gemini" ? "Gemini" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.mode === "openai" ? "ChatGPT" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.mode === "local" ? "offline AI" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.ms ? (r.ms / 1000).toFixed(1) + "s" : "");
+        const botEl = addMsg("bot", r.reply, r.mode === "offline" ? "offline basics" : r.mode === "gemini" ? "Gemini" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.mode === "openai" ? "ChatGPT" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.mode === "local" ? "offline AI" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.ms ? (r.ms / 1000).toFixed(1) + "s" : "");
+        addFeedback(botEl, text, r.reply);
         busy = false;
         await speak(r.reply);
         if (!S?.settings.speak_replies) afterSpeech();
@@ -1154,6 +1260,8 @@
         case "status": if (state === "thinking") status(ev.text); break;
         case "tool": activity(ev); break;
         case "confirm": showConfirm(ev); break;
+        case "selfdev_changed": refresh(); break;
+        case "restarting": showRestarting(); break;
         case "confirm_closed": if (pendingConfirm === ev.id) { pendingConfirm = null; $("#confirmBox").hidden = true; } break;
         case "camera_request": cameraFrame(ev.id); break;
         case "active": setActive(ev.you); break;

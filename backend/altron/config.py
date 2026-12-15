@@ -59,6 +59,7 @@ def load_json(name, default):
 
 def save_json(name, value):
     path = DATA_DIR / name
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     with _lock:
         tmp.write_text(json.dumps(value, indent=2, ensure_ascii=False), "utf-8")

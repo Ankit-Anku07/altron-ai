@@ -437,3 +437,29 @@ body.micoff #teleWake i { background: var(--bad); }
 .vmeter.warn i { background: #f59e0b; }
 .vmeter:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 @media (max-width: 900px) { .vmeter { max-width: 60vw; } }
+
+/* ---- getting better: 👍/👎, lessons, self-improve ---- */
+.msg .fb { display: inline-flex; gap: 2px; margin-left: 8px; vertical-align: middle; opacity: 0; transition: opacity .2s; }
+.msg.bot:hover .fb, .msg .fb:focus-within, .msg .fb .fb-done, .msg .fb .fb-form { opacity: 1; }
+.msg.bot:hover .fb, .msg .fb:has(.fb-form), .msg .fb:has(.fb-done) { opacity: 1; }
+.msg .fb button { border: 0; background: none; font-size: 13px; padding: 2px 5px; border-radius: 8px; cursor: pointer; filter: grayscale(.6); }
+.msg .fb button:hover { background: rgba(255,255,255,.07); filter: none; }
+.msg .fb-done { font-size: 11.5px; color: var(--dim); }
+.msg .fb-form { display: inline-flex; gap: 6px; align-items: center; }
+.msg .fb-form input { width: min(320px, 52vw); background: var(--bg); border: 1px solid var(--line-2); border-radius: 10px; padding: 5px 9px; font-size: 13px; outline: none; color: var(--text); }
+.msg .fb-form input:focus { border-color: var(--accent); }
+.msg .fb-form button { filter: none; font-size: 12px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); padding: 4px 10px; border-radius: 12px; }
+.addrow { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 4px 0 8px; }
+.addrow input { min-width: 0; background: var(--bg); border: 1px solid var(--line-2); border-radius: 10px; padding: 7px 10px; font-size: 13px; outline: none; color: var(--text); }
+.addrow input:focus { border-color: var(--accent); }
+.item.sd .x { opacity: 1; }
+.item.sd.working .ic { animation: spin 1.6s linear infinite; }
+.item.sd.ready .ic { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.item.sd.failed .ic { color: var(--bad); }
+.sdbox { width: min(860px, 94vw); }
+.sdstat { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-top: 10px; white-space: pre-wrap; max-height: 90px; overflow: auto; }
+.diff { font-family: var(--mono); font-size: 12px; line-height: 1.5; max-height: 50vh; overflow: auto; margin-top: 10px; padding: 10px 12px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; white-space: pre; }
+.diff .add { color: var(--good); background: rgba(52,211,153,.08); display: inline-block; min-width: 100%; }
+.diff .del { color: var(--bad); background: rgba(248,113,113,.08); display: inline-block; min-width: 100%; }
+.diff .hd { color: var(--accent-2); }

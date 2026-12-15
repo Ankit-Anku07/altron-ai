@@ -16,7 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import azure, brain, bus, config, gemini_brain, kokoro, llm, local_brain, net, osys, openai_brain, sarvam, stt, studio, tools, tts
-from .tools import comms, memory as mem_tools, schedule
+from .tools import comms, learning, memory as mem_tools, schedule
+from . import selfdev
 
 PORT = int(os.environ.get("ALTRON_PORT", "8765"))
 TOKEN = secrets.token_urlsafe(24)
@@ -47,6 +48,8 @@ async def startup():
     bus.attach_loop(asyncio.get_running_loop())
     tools.load_all()
     schedule.start_clock()
+    if os.environ.get("ALTRON_NO_WARMUP") == "1":     # self-improvement test runs: start fast
+        return
     stt.warm_up()
     tts.warm_up()
     if config.settings().get("brain") != "claude":
@@ -74,6 +77,10 @@ def _state():
         "whisper": config.WHISPER_MODEL,
         "reminders": reminders,
         "memory": mem_tools.memories(),
+        "lessons": learning.lessons(),
+        "selfdev": [selfdev.public(p) for p in selfdev.proposals()[-8:]],
+        "selfdev_blocked": selfdev.ready_check(),
+        "selfdev_last": config.load_json("selfdev/last_update.json", None),
         "routines": mem_tools.macros(),
         "contacts": comms.my_contacts(),
         "watchlist": config.load_json("watchlist.json", []),
@@ -141,6 +148,56 @@ def stop():
     brain.cancel()
     brain.stop_watch()
     return {"ok": True}
+
+
+@app.post("/api/feedback")
+def feedback(payload: dict = Body(...)):
+    out = learning.record_feedback(bool(payload.get("good")), str(payload.get("asked", "")),
+                                   str(payload.get("reply", "")), str(payload.get("note", "")))
+    return {"ok": True, "result": out}
+
+
+@app.post("/api/lessons")
+def lessons_api(payload: dict = Body(...)):
+    if payload.get("delete"):
+        return {"ok": learning.delete_lesson(str(payload["delete"]))}
+    try:
+        return {"ok": learning.add_lesson(str(payload.get("lesson", "")), source="typed")}
+    except tools.ToolError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/selfdev")
+def selfdev_list():
+    last = config.load_json("selfdev/last_update.json", {})
+    return {"proposals": [selfdev.public(p) for p in selfdev.proposals()][::-1], "blocked": selfdev.ready_check(),
+            "last": {k: last.get(k) for k in ("id", "at", "undone", "rolled_back")} if last else None}
+
+
+@app.get("/api/selfdev/{pid}")
+def selfdev_one(pid: str):
+    p = selfdev.get(pid)
+    if not p:
+        raise HTTPException(404, "No such improvement")
+    return p
+
+
+@app.post("/api/selfdev")
+def selfdev_act(payload: dict = Body(...)):
+    """Apply / discard / undo come only from the person's clicks in the app."""
+    action, pid = payload.get("action"), str(payload.get("id", ""))
+    try:
+        if action == "start":
+            return {"ok": True, "id": selfdev.start(str(payload.get("request", "")))}
+        if action == "apply":
+            return {"ok": True, "message": selfdev.apply(pid)}
+        if action == "discard":
+            return {"ok": True, "message": selfdev.discard(pid)}
+        if action == "undo":
+            return {"ok": True, "message": selfdev.undo_last()}
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    raise HTTPException(400, "Unknown action")
 
 
 @app.post("/api/answer")
