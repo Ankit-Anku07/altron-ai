@@ -1,4 +1,4 @@
-/* Altron UI: voice loop, orb, panels, whiteboard. Plain JS, no build step. */
+/* Zoro UI: voice loop, orb, panels, whiteboard. Plain JS, no build step. */
 (() => {
   "use strict";
   const $ = (s) => document.querySelector(s);
@@ -6,7 +6,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const HINDI = /[ऀ-ॿ]/;
   let S = null; // server state
-  const AI = () => (S?.settings.ai_name || "Altron").trim() || "Altron";
+  const AI = () => (S?.settings.ai_name || "Zoro").trim() || "Zoro";
   const MACHINE = () => S?.machine || "computer";      // "Mac", "PC" or "computer"
   const IS_MAC = () => (S?.os || "macOS") === "macOS";
   const AI_HI = () => S?.settings.ai_name_hi || (AI().toLowerCase() === "altron" ? "ऑल्ट्रॉन" : AI());
@@ -23,12 +23,12 @@
 
   let state = "idle"; // idle | sleeping | listening | thinking | speaking
   let wakeOn = localStorage.getItem("altron_wake") === "1";
-  let micMuted = localStorage.getItem("altron_micoff") === "1";   // mic mute: Altron can't listen at all
+  let micMuted = localStorage.getItem("altron_micoff") === "1";   // mic mute: Zoro can't listen at all
   let ttsEngine = localStorage.getItem("altron_tts") || "browser";
   let awakeUntil = 0;
   let pendingConfirm = null;
   let sleepAfterSpeech = false;
-  let isActive = true;   // only one open Altron tab speaks and listens
+  let isActive = true;   // only one open Zoro tab speaks and listens
 
   function setState(s) {
     state = s;
@@ -116,10 +116,10 @@
   async function refresh() {
     try { S = await api("/api/state"); } catch (e) { return; }
     const pill = $("#brainPill");
-    const label = { claude: "AI · Claude", gemini: "AI · Gemini", openai: "AI · ChatGPT", local: "Offline AI · " + S.local.model, basic: "Offline basics" }[S.active];
+    const label = { claude: "AI · Claude", gemini: "AI · Gemini", openai: "AI · ChatGPT", nvidia: "AI · NVIDIA", local: "Offline AI · " + S.local.model, basic: "Offline basics" }[S.active];
     pill.textContent = label + (S.online ? "" : " · no internet");
-    pill.className = "pill " + (["claude", "gemini", "openai"].includes(S.active) ? "ai" : S.active === "local" ? "local" : "offline");
-    pill.title = S.active === "claude" ? "Brain: " + S.brain.model : S.active === "gemini" ? "Brain: " + S.gemini.model : S.active === "openai" ? "Brain: ChatGPT (" + S.openai.model + ")" : S.active === "local"
+    pill.className = "pill " + (["claude", "gemini", "openai", "nvidia"].includes(S.active) ? "ai" : S.active === "local" ? "local" : "offline");
+    pill.title = S.active === "claude" ? "Brain: " + S.brain.model : S.active === "gemini" ? "Brain: " + S.gemini.model : S.active === "openai" ? "Brain: ChatGPT (" + S.openai.model + ")" : S.active === "nvidia" ? "Brain: NVIDIA (" + S.nvidia.model + ")" : S.active === "local"
       ? "Running fully on this laptop with Ollama (" + S.local.model + ")" : (S.brain.error || "No AI brain connected. Simple commands still work.");
     setPersona(S.settings.persona, false);
     $("#langSel").value = S.settings.language;
@@ -377,6 +377,13 @@
         <select id="azRegion">${["centralindia", "southindia", "westindia", "eastus", "westeurope", "southeastasia"].map((r) => `<option ${r === (az.region || "centralindia") ? "selected" : ""}>${r}</option>`).join("")}</select>
         <button class="btn primary" id="azConnect">Connect</button></div>`;
   }
+  function nvidiaBlock() {
+    const o = S.nvidia || {};
+    if (o.configured) return `<div class="row"><div class="l"><b>NVIDIA</b><small>Connected · ${esc(o.model)}${o.error ? " — " + esc(o.error) : ""}. Free credits from build.nvidia.com; in Auto it answers after Gemini, before paid ChatGPT.</small></div>
+        <button class="btn" id="nvOff">Disconnect</button></div>`;
+    return `<div class="row col"><div class="l"><b>NVIDIA (free credits)</b><small>Sign in at build.nvidia.com, open any model and press “Get API Key”, then paste it here (it starts with nvapi-). It's checked with NVIDIA, then saved only in backend/.env on this ${MACHINE()}.</small></div>
+        <div class="azform"><input type="password" id="nvKey" placeholder="NVIDIA key (nvapi-...)" autocomplete="off" spellcheck="false"><button class="btn primary" id="nvConnect">Connect</button></div></div>`;
+  }
   function openaiBlock() {
     const o = S.openai || {};
     if (o.configured) return `<div class="row"><div class="l"><b>ChatGPT</b><small>Connected · ${esc(o.model)}${o.error ? " — " + esc(o.error) : ""}. Paid per use from your OpenAI credit; check usage at platform.openai.com.</small></div>
@@ -421,6 +428,8 @@
       </div>`;
     const offline = `<div class="vpanel" ${view === "offline" ? "" : "hidden"}>
         <div class="vstatus">Runs on this ${MACHINE()} with no internet and no limits. (When a real voice is unavailable, it uses its own matching offline stand-in instead.)</div>
+        ${CHAR_VOICES.filter((c) => (S.neural_voices || []).some((v) => v.id === c.id)).map((c) => `<div class="row"><div class="l"><b>${c.name}</b><small>${c.desc}${(voicePrefs.en || "") === "hd:" + c.id ? " · <b>in use</b>" : ""}.</small></div>
+          <span class="voice-pick"><button class="btn" data-hear-char="${c.id}">Hear</button><button class="btn primary" data-use-char="${c.id}">Use it</button></span></div>`).join("")}
         <div class="row"><div class="l"><b>English voice</b><small>Default is Kiyara Premium.</small></div>
           <span class="voice-pick"><select id="voiceEn">${voiceOptions("en")}</select><button class="btn" data-test="en">Test</button></span></div>
         <div class="row"><div class="l"><b>Hindi voice</b><small>Used when the reply is in Hindi.</small></div>
@@ -493,7 +502,7 @@
     document.body.appendChild(ov);
     const started = Date.now();
     const poll = async () => {
-      if (Date.now() - started > 120000) { ov.querySelector(".dialog-sub").textContent = "This is taking long. Check the terminal where Altron runs, then reload."; return; }
+      if (Date.now() - started > 120000) { ov.querySelector(".dialog-sub").textContent = "This is taking long. Check the terminal where Zoro runs, then reload."; return; }
       try { const r = await fetch("/", { cache: "no-store" }); const html = await r.text(); if (r.ok && !html.includes(TOKEN)) { location.reload(); return; } } catch (e) { /* still restarting */ }
       setTimeout(poll, 1000);
     };
@@ -514,7 +523,8 @@
       ${voiceSection()}
       <div class="sec-title">Brain</div>
       <div class="row"><div class="l"><b>Which brain</b><small>Auto uses Claude, then Gemini, then ChatGPT, when online; offline it uses the local model on this laptop. Local keeps everything offline and private.</small></div>
-        <select data-set-sel="brain"><option value="auto">Auto</option><option value="claude">Claude (online)</option><option value="gemini">Gemini (online)</option><option value="openai" ${S.openai?.configured ? "" : "disabled"}>ChatGPT (paid)</option><option value="local">Local only (offline)</option></select></div>
+        <select data-set-sel="brain"><option value="auto">Auto</option><option value="claude">Claude (online)</option><option value="gemini">Gemini (online)</option><option value="nvidia" ${S.nvidia?.configured ? "" : "disabled"}>NVIDIA (free credits)</option><option value="openai" ${S.openai?.configured ? "" : "disabled"}>ChatGPT (paid)</option><option value="local">Local only (offline)</option></select></div>
+      ${nvidiaBlock()}
       ${openaiBlock()}
       <div class="row"><div class="l"><b>Thinking effort</b><small>Low is fastest for voice. Higher is smarter but slower.</small></div>
         <select data-set-sel="effort"><option>low</option><option>medium</option><option>high</option></select></div>
@@ -522,8 +532,8 @@
         (S.local.uncensored_ready ? "Offline it uses " + esc(S.local.uncensored_model) + ", an uncensored local model." : "For fully unfiltered offline replies, install an uncensored local model: <b>ollama pull " + esc(S.local.uncensored_model || "dolphin3") + "</b>"), true)}
       ${selfdevBlock()}
       <div class="sec-title">Identity</div>
-      <div class="row"><div class="l"><b>Assistant name</b><small>What the assistant is called. Just saying the name wakes it (“Hey” is optional; “Altron” always works).</small></div>
-        <input type="text" data-set-text="ai_name" maxlength="24" value="${esc(AI())}" placeholder="Altron"></div>
+      <div class="row"><div class="l"><b>Assistant name</b><small>What the assistant is called. Just saying the name wakes it (“Hey” is optional; “Zoro” always works).</small></div>
+        <input type="text" data-set-text="ai_name" maxlength="24" value="${esc(AI())}" placeholder="Zoro"></div>
       <div class="row"><div class="l"><b>Name in Hindi</b><small>Optional Devanagari spelling, so the Hindi wake word and voice get it right.</small></div>
         <input type="text" data-set-text="ai_name_hi" maxlength="24" value="${esc(s.ai_name_hi || "")}" placeholder="${esc(AI_HI())}"></div>
       <div class="row"><div class="l"><b>Your name</b><small>How ${esc(AI())} greets you.</small></div>
@@ -532,6 +542,7 @@
         <input type="text" data-set-text="city" value="${esc(s.city || "")}" placeholder="e.g. Lucknow"></div>
       <div class="row"><div class="l"><b>Status</b><small>Claude: ${S.brain.available ? "connected (" + esc(S.brain.model) + ")" : "not set up — run <b>ant auth login</b> or set ANTHROPIC_API_KEY"}<br>
         Gemini: ${S.gemini.configured ? esc(S.gemini.model) + (S.gemini.available ? " ready" : " — " + esc(S.gemini.error)) : "no key — add GEMINI_API_KEY to backend/.env"}<br>
+        NVIDIA: ${S.nvidia?.configured ? esc(S.nvidia.model) + (S.nvidia.available ? " ready" : " — " + esc(S.nvidia.error)) : "no key — add it above"}<br>
         ChatGPT: ${S.openai?.configured ? esc(S.openai.model) + (S.openai.available ? " ready" : " — " + esc(S.openai.error)) : "no key — add it above"}<br>
         Local AI: ${S.local.available ? esc(S.local.model) + " ready" + (S.local.vision ? " · vision " + esc(S.local.vision) : " · no vision model") : "not ready — install Ollama and run <b>ollama pull " + esc(S.local.model) + "</b>"}<br>
         Speech: Whisper ${esc(S.whisper)} ${S.stt_ready ? "ready" : "loading (first run downloads it)"} · Smart home ${S.smart_home ? "connected" : "not set up"}</small></div></div>
@@ -609,9 +620,24 @@
       catch (err) { toast(err.message, 5000); }
       renderSettings(); return;
     }
+    if (e.target.id === "nvConnect") {
+      const k = $("#nvKey").value.trim(); if (!k) { toast("Paste the NVIDIA key first"); return; }
+      e.target.disabled = true; e.target.textContent = "Checking…";
+      try { S = await api("/api/nvidia", { body: { key: k } }); toast(`NVIDIA connected · ${S.nvidia.model}`); refresh(); }
+      catch (err) { toast(err.message, 5000); }
+      renderSettings(); return;
+    }
+    if (e.target.id === "nvOff") { S = await api("/api/nvidia", { body: { disconnect: true } }); toast("NVIDIA disconnected"); refresh(); renderSettings(); return; }
     if (e.target.id === "oaOff") { S = await api("/api/openai", { body: { disconnect: true } }); toast("ChatGPT disconnected"); refresh(); renderSettings(); return; }
     if (e.target.id === "azOff") { S = await api("/api/azure", { body: { disconnect: true } }); if ((voicePrefs.real || "").startsWith("az:")) { voicePrefs.real = "gem:arjun"; saveVoicePrefs(); } renderSettings(); toast("Azure disconnected"); return; }
     if (e.target.id === "useReal") { await chooseReal(voicePrefs.real || "gem:arjun"); return; }
+    const charV = CHAR_VOICES.find((c) => c.id === (e.target.dataset.hearChar || e.target.dataset.useChar));
+    if (charV && e.target.dataset.hearChar) { stopSpeaking(); enqueue((gen) => piperSay(charV.hear(), charV.id, voicePrefs.rate || 1, gen)); return; }
+    if (charV) {
+      voicePrefs.en = voicePrefs.hi = "hd:" + charV.id; voicePrefs.mode = "offline"; saveVoicePrefs();
+      S = await api("/api/settings", { body: { ai_gender: charV.gender } }); renderSettings(); toast(charV.name + " is on (offline)");
+      stopSpeaking(); enqueue((gen) => piperSay(charV.use, charV.id, voicePrefs.rate || 1, gen)); return;
+    }
     if (e.target.id === "useOffline") { voicePrefs.mode = "offline"; saveVoicePrefs(); voiceView = "offline"; renderSettings(); toast("Offline voices active"); return; }
     if (e.target.dataset.test) {
       stopSpeaking();
@@ -650,6 +676,14 @@
   let voicePrefs = {};
   try { voicePrefs = JSON.parse(localStorage.getItem("altron_voice") || "{}"); } catch { voicePrefs = {}; }
   // Default: Kokoro, offline (Heart for English/Hinglish, Alpha for Hindi script). Arjun stays the saved real voice.
+  const CHAR_VOICES = [
+    { id: "kokoro:x_zoro", name: "Zoro · swordsman voice", gender: "male", desc: "Deep, calm, offline Hinglish. Speaks Roman Hinglish the Indian way",
+      hear: () => `Haan bolo, main ${AI()} hoon. Raasta mat bhoolna, main hoon na.`, use: "Theek hai. Ab main isi awaaz mein bolunga." },
+    { id: "kokoro:x_nyra", name: "Nyra · night voice", gender: "female", desc: "Calm, low, offline Hinglish girl voice. Zoro talks as a girl with it",
+      hear: () => `Main yahin hoon. Bolo, aaj raat kya karna hai?`, use: "Theek hai. Ab main isi awaaz mein baat karungi." },
+    { id: "kokoro:x_pari", name: "Pari · anime girl voice", gender: "female", desc: "Sweet, bright, offline Hinglish girl voice. Zoro talks as a girl with it",
+      hear: () => `Hiii! Main ${AI()} hoon. Aaj kya plan hai? Bolo na!`, use: "Yay! Ab main isi awaaz mein baat karungi." },
+  ];
   const VOICE_DEFAULTS = { mode: "offline", real: "gem:arjun", en: "hd:kokoro:af_heart", hi: "hd:kokoro:hf_alpha" };
   if (voicePrefs.v !== 3) {
     for (const k of ["en", "hi"]) if ((voicePrefs[k] || "").startsWith("studio:")) delete voicePrefs[k];
@@ -700,7 +734,8 @@
     professional: { hi: [/pratham/], en: [/^mac:(Rishi|Aman).*Premium/, /^mac:(Rishi|Aman)/] },
     venom: { hi: [/rohan/], en: [/^mac:Aman/] },
   };
-  const hdVoices = (lang) => (S?.neural_voices || []).filter((v) => v.lang === lang);
+  // character voices (kokoro:x_*) speak Hinglish, Hindi and English, so they're offered in both lists
+  const hdVoices = (lang) => (S?.neural_voices || []).filter((v) => v.lang === lang || /^kokoro:x_/.test(v.id));
   const prefHd = (val) => (val && /^(hd|piper):/.test(val) ? val.replace(/^(hd|piper):/, "") : null);
   function voiceOptions(lang) {
     const seen = new Set();
@@ -759,7 +794,6 @@
   // If the Mac voice fails once (busy, restarting), use the browser voice for a minute, then go back:
   // never switch voices for the rest of the session over one hiccup.
   let curAudio = null, neuralBrokenUntil = 0;
-  const neuralBroken = () => Date.now() < neuralBrokenUntil;
   async function piperSay(text, id, rate, gen, pitch = 1) {
     const get = (s) => fetch("/api/tts", { method: "POST", headers: { "X-Altron-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ text: s, voice: id, rate }) })
       .then((r) => (r.ok ? r.blob() : null)).catch(() => null);
@@ -919,7 +953,7 @@
     try {
       const r = await api("/api/chat", { body: { text } });
       if (r.reply) {
-        const botEl = addMsg("bot", r.reply, r.mode === "offline" ? "offline basics" : r.mode === "gemini" ? "Gemini" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.mode === "openai" ? "ChatGPT" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.mode === "local" ? "offline AI" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.ms ? (r.ms / 1000).toFixed(1) + "s" : "");
+        const botEl = addMsg("bot", r.reply, r.mode === "offline" ? "offline basics" : r.mode === "gemini" ? "Gemini" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.mode === "openai" ? "ChatGPT" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.mode === "nvidia" ? "NVIDIA" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.mode === "local" ? "offline AI" + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + "s" : "") : r.ms ? (r.ms / 1000).toFixed(1) + "s" : "");
         addFeedback(botEl, text, r.reply);
         busy = false;
         await speak(r.reply);
@@ -960,7 +994,7 @@
     proc.onaudioprocess = (e) => onFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
     return true;
   }
-  // Mic mute: Altron can't listen at all (no wake word, no talk button, no interrupting), and the browser
+  // Mic mute: Zoro can't listen at all (no wake word, no talk button, no interrupting), and the browser
   // lets go of the microphone so the Mac's mic indicator turns off. Remembered across reloads.
   function releaseMic() {
     capturing = false; manual = false; held = false; seg = []; pre = []; loud = 0;
@@ -1860,11 +1894,46 @@
     { id: "lorenz", name: "Lorenz Attractor", draw: drawLorenz, slow: 0.5, scale: 1.1 },
     { id: "vortex", name: "Vortex", draw: drawVortex, base: true, pitch: 0.15 },
   ];
+  // characters that were removed: open the hologram from before them, with the voice from before them
+  const OLD_CHARS = ["ronin", "pari", "av-zoro", "av-pari", "nyra"];
+  const holoWas = localStorage.getItem("altron_holo");
+  if (OLD_CHARS.includes(holoWas)) localStorage.setItem("altron_holo", localStorage.getItem("altron_holo_before_avatar") || "globe");
+  localStorage.removeItem("altron_holo_before_avatar");
   let holoIdx = Math.max(0, HOLOS.findIndex((h) => h.id === localStorage.getItem("altron_holo")));
+  if (OLD_CHARS.includes(holoWas)) {
+    const waitS = () => (S ? linkHoloVoice({ voice: (voicePrefs.en || "").replace(/^hd:/, "") }, HOLOS[holoIdx], true) : setTimeout(waitS, 300));
+    setTimeout(waitS, 300);
+  }
   function setHolo(i) {
+    const prev = HOLOS[holoIdx];
     holoIdx = ((i % HOLOS.length) + HOLOS.length) % HOLOS.length;
     localStorage.setItem("altron_holo", HOLOS[holoIdx].id);
-    toast("Hologram: " + HOLOS[holoIdx].name);
+    const voiced = linkHoloVoice(prev, HOLOS[holoIdx]);
+    toast("Hologram: " + HOLOS[holoIdx].name + (voiced ? " · voice matched" : ""));
+  }
+  // character holograms bring their own voice (and Hindi gender); leaving them puts the old voice back
+  const HOLO_SAVED = "altron_voice_before_holo";
+  function linkHoloVoice(prev, H, quiet) {
+    const have = (id) => (S?.neural_voices || []).some((v) => v.id === id);
+    let saved = null; try { saved = JSON.parse(localStorage.getItem(HOLO_SAVED) || "null"); } catch {}
+    if (H.voice && have(H.voice)) {
+      if (!saved) localStorage.setItem(HOLO_SAVED, JSON.stringify({ prefs: { ...voicePrefs }, gender: S?.settings?.ai_gender || "" }));
+      voicePrefs = { ...voicePrefs, mode: "offline", en: "hd:" + H.voice, hi: "hd:" + H.voice }; saveVoicePrefs();
+      api("/api/settings", { body: { ai_gender: H.gender || "" } }).then((r) => { S = r; }).catch(() => {});
+      if (!$("#drawer").hidden) renderSettings();
+      if (!quiet && S?.settings?.speak_replies !== false) {
+        const line = H.greet ? H.greet() : H.gender === "female" ? `Main ${AI()} hoon. Bolo, kya karna hai?` : `Main ${AI()} hoon. Bolo, kya karna hai?`;
+        stopSpeaking(); enqueue((gen) => piperSay(line, H.voice, voicePrefs.rate || 1, gen));
+      }
+      return true;
+    }
+    if (prev?.voice && saved) {
+      if ((voicePrefs.en || "") === "hd:" + prev.voice) { voicePrefs = saved.prefs; saveVoicePrefs(); }   // keep a voice they picked by hand
+      localStorage.removeItem(HOLO_SAVED);
+      api("/api/settings", { body: { ai_gender: saved.gender || "" } }).then((r) => { S = r; }).catch(() => {});
+      if (!$("#drawer").hidden) renderSettings();
+    }
+    return false;
   }
 
   // one frame of one style into any canvas
@@ -1951,7 +2020,7 @@
     if (e.key === "Escape" && document.body.classList.contains("face")) toggleFace(false);
   });
 
-  // ---------------------------------------------------------------- greeting (Altron speaks first)
+  // ---------------------------------------------------------------- greeting (Zoro speaks first)
   function greetingText() {
     const h = new Date().getHours(), name = S?.settings.user_name || "";
     const hi = S?.settings.language === "hi";

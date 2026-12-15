@@ -37,7 +37,7 @@ _mac = {"at": 0, "list": []}
 
 def mac_voices():
     """Apple's downloaded HD voices (Premium / Enhanced) for Indian English and Hindi.
-    Browsers don't offer these, so Altron renders them on the Mac and plays them in the page."""
+    Browsers don't offer these, so Zoro renders them on the Mac and plays them in the page."""
     if not osys.IS_MAC:
         return []
     if time.time() - _mac["at"] < 60:

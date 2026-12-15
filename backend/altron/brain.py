@@ -1,4 +1,4 @@
-"""Altron's brain: a Claude tool-use loop, with an offline fallback.
+"""Zoro's brain: a Claude tool-use loop, with an offline fallback.
 
 History is append-only within a conversation (Claude's thinking blocks are
 passed back unchanged). Persona switches arrive as mid-conversation system
@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 
-from . import bus, config, gemini_brain, llm, local_brain, net, offline, openai_brain, osys, tools
+from . import bus, config, gemini_brain, llm, local_brain, net, nvidia_brain, offline, openai_brain, osys, tools
 from .tools import memory as mem_tools
 from .tools import learning
 from .tools import comms
@@ -113,7 +113,7 @@ Home city: {city}
 {recent}""".format(style=PERSONA_STYLE.get(persona, PERSONA_STYLE["professional"]), lang=lang, ai_name=config.ai_name(), unfiltered=unfiltered_note(),
                     machine="Mac laptop" if osys.IS_MAC else "Windows PC" if osys.IS_WIN else "Linux computer",
                     sms="/SMS via their iPhone" if osys.IS_MAC else " via Phone Link" if osys.IS_WIN else "",
-                    memory=mem_tools.memory_text(), owner=config.owner_note(), lessons=learning.lessons_text(), name=s.get("user_name") or "not told yet",
+                    memory=mem_tools.memory_text(), owner=config.owner_note() + config.gender_note(), lessons=learning.lessons_text(), name=s.get("user_name") or "not told yet",
                     about=("\nFrom their about-me note:\n" + mem_tools.about_me()) if mem_tools.about_me() else "",
                     contacts=contacts, routines=routines,
                     city=s.get("city") or "unknown", recent=recent)
@@ -170,6 +170,7 @@ def reset():
     local_brain.reset()
     gemini_brain.reset()
     openai_brain.reset()
+    nvidia_brain.reset()
 
 
 def _tool_label(name, args):
@@ -262,10 +263,14 @@ def active_brain():
         return "gemini" if gemini_brain.available() else ("local" if local_brain.available() else "basic")
     if choice == "openai":
         return "openai" if openai_brain.available() else ("local" if local_brain.available() else "basic")
+    if choice == "nvidia":
+        return "nvidia" if nvidia_brain.available() else ("local" if local_brain.available() else "basic")
     if llm.available() and net.online():
         return "claude"
     if gemini_brain.available() and net.online():
         return "gemini"
+    if nvidia_brain.available() and net.online():     # free credits, so before paid ChatGPT
+        return "nvidia"
     if openai_brain.available() and net.online():
         return "openai"
     if local_brain.available():
@@ -283,8 +288,8 @@ def handle(text, source="text"):
         return _local_turn(text)
     if which == "gemini":
         return _gemini_turn(text)
-    if which == "openai":
-        return _openai_turn(text)
+    if which in CHAT_BRAINS:
+        return _chat_turn(which, text)
     if which == "basic":
         return offline.handle(text)
     with _turn_lock:
@@ -304,7 +309,7 @@ def handle(text, source="text"):
         finally:
             _current_ctx["ctx"] = None
         conv.last = time.time()
-        conv.transcript += [("Person", text), ("Altron", reply)]
+        conv.transcript += [("Person", text), ("Zoro", reply)]
         return {"reply": reply, "mode": "ai"}
 
 
@@ -327,20 +332,25 @@ def _gemini_turn(text):
     return r
 
 
-def _openai_turn(text):
+CHAT_BRAINS = {"openai": openai_brain.BRAIN, "nvidia": nvidia_brain.BRAIN}   # Chat-Completions brains
+
+
+def _chat_turn(which, text):
+    b = CHAT_BRAINS[which]
     with _turn_lock:
         ctx = bus.Ctx("main")
         _current_ctx["ctx"] = ctx
         try:
-            return {"reply": openai_brain.handle(text, ctx), "mode": "openai"}
+            return {"reply": b.handle(text, ctx), "mode": which}
         except Exception as e:
             err = e
         finally:
             _current_ctx["ctx"] = None
-    print("openai error:", repr(err))
-    st = getattr(err, "status", 0)
-    why = {429: "ChatGPT's limit or credit ran out", 401: "the ChatGPT key was rejected", 408: "ChatGPT was too slow",
-           503: "ChatGPT is busy", 500: "ChatGPT is busy"}.get(st, "ChatGPT had a problem")
+    print(which, "error:", repr(err))
+    st, n = getattr(err, "status", 0), b.label
+    why = {429: n + "'s limit or credit ran out", 402: n + "'s credit ran out", 401: "the " + n + " key was rejected",
+           403: "the " + n + " key was rejected", 408: n + " was too slow", 503: n + " is busy",
+           500: n + " is busy"}.get(st, n + " had a problem")
     r = _local_turn(text) if local_brain.available() else offline.handle(text)
     r["reply"] += " (%s, so I answered offline.)" % why
     return r
@@ -407,12 +417,12 @@ def _run_job(jid, task, research):
             out = _gemini_job(task, research, jid)
             _finish_job(job, out, research)
             return
-        if use == "openai":
-            out = _openai_job(task, research, jid)
+        if use in CHAT_BRAINS:
+            out = _chat_job(CHAT_BRAINS[use], task, research, jid)
             _finish_job(job, out, research)
             return
         if use != "claude":
-            raise RuntimeError("Background jobs need an online brain (Claude, Gemini or ChatGPT).")
+            raise RuntimeError("Background jobs need an online brain (Claude, Gemini, NVIDIA or ChatGPT).")
         conv = Conversation(config.settings()["persona"])
         if research:
             conv.system += ("\n\nYou are now working ALONE in the background on a research job. Search widely, "
@@ -459,14 +469,14 @@ def _gemini_job(task, research, jid):
     return gemini_brain.run_loop(contents, sysm, bus.Ctx("job:" + jid))
 
 
-def _openai_job(task, research, jid):
+def _chat_job(b, task, research, jid):
     if research:   # no live web search on this brain
-        return openai_brain.complete(RESEARCH_SYSTEM.replace("Search widely", "From what you know (live search "
+        return b.complete(RESEARCH_SYSTEM.replace("Search widely", "From what you know (live search "
                                      "isn't available, say so)"), task, temperature=0.4)
     sysm = system_prompt(config.settings()["persona"]) + ("\n\nYou are now working ALONE in the background on the "
                                                           "job below. Do the whole job with tools, then reply with a "
                                                           "two-sentence spoken summary of what you did.")
-    return openai_brain.job("[Now: %s] %s" % (_now(), task), sysm, bus.Ctx("job:" + jid))
+    return b.job("[Now: %s] %s" % (_now(), task), sysm, bus.Ctx("job:" + jid))
 
 
 def _finish_job(job, out, research):
@@ -481,7 +491,7 @@ def _finish_job(job, out, research):
             path = folder / ("%s.md" % slug)
             path.write_text("# %s\n\n%s\n" % (job["title"], out), "utf-8")
             job["file"] = str(path)
-            summary += " The full report is saved in your Altron Research folder."
+            summary += " The full report is saved in your Zoro Research folder."
         job.update(state="done", result=out)
         bus.speak("%s is done. %s" % (job["title"], summary))
 
@@ -497,7 +507,7 @@ def start_opencode_job(task, folder, name):
         from pathlib import Path as _P
         job = JOBS[jid]
         try:
-            text, used, model = run_opencode(task, folder, bus.Ctx("job:" + jid), "Altron: " + name)
+            text, used, model = run_opencode(task, folder, bus.Ctx("job:" + jid), "Zoro: " + name)
             job.update(state="done", result=text)
             index = next(iter(sorted(_P(folder).rglob("index.html"))), None)
             if index and "node_modules" not in str(index):
@@ -518,7 +528,7 @@ def run_macro_background(name):
     if not steps:
         bus.speak("I couldn't find the routine %s." % name)
         return
-    if active_brain() in ("claude", "gemini", "openai"):
+    if active_brain() in ("claude", "gemini", "openai", "nvidia"):
         start_background("Routine: " + name, "Run my routine '%s'. Steps in order:\n%s" % (
             name, "\n".join("%d. %s" % (i + 1, s) for i, s in enumerate(steps))))
     else:
@@ -541,8 +551,8 @@ def stop_watch():
 
 
 def start_watch(focus, every, minutes):
-    if active_brain() not in ("claude", "gemini", "openai"):
-        raise tools.ToolError("Live commentary needs an online brain (Claude, Gemini or ChatGPT).")
+    if active_brain() not in ("claude", "gemini", "openai", "nvidia"):
+        raise tools.ToolError("Live commentary needs an online brain (Claude, Gemini, NVIDIA or ChatGPT).")
     stop_watch()
     ev = threading.Event()
     _watch["stop"] = ev
@@ -566,8 +576,8 @@ def _watch_loop(ev, focus, every, minutes):
             last = "Your last comments: %s" % (" | ".join(said[-4:]) or "none")
             if active_brain() == "gemini":
                 line = gemini_brain.complete(sysm, last, images=[jpeg], temperature=0.9).strip()
-            elif active_brain() == "openai":
-                line = openai_brain.complete(sysm, last, images=[jpeg], temperature=0.9).strip()
+            elif active_brain() in CHAT_BRAINS:
+                line = CHAT_BRAINS[active_brain()].complete(sysm, last, images=[jpeg], temperature=0.9).strip()
             else:
                 msg = llm.create(system=sysm, max_tokens=2000, output_config={"effort": "low"},
                                  messages=[{"role": "user", "content": [image_block(jpeg), {"type": "text", "text": last}]}])

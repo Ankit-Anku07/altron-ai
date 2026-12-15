@@ -67,7 +67,7 @@ def transcribe(audio_bytes, language="auto", suffix=".webm", max_seconds=30):
         def run(lang):
             # A tiny hint with the name only: longer prompts get copied into the text.
             s = config.settings()
-            name = (s.get("ai_name") or "Altron").strip()
+            name = (s.get("ai_name") or "Zoro").strip()
             prompt = {"hi": (s.get("ai_name_hi") or ("ऑल्ट्रॉन" if name.lower() == "altron" else name)) + "।",
                       "en": name + "."}.get(lang)
             return m.transcribe(audio, language=lang, beam_size=1, vad_filter=True, initial_prompt=prompt,
@@ -102,7 +102,7 @@ def _dedupe(text):
 
 
 def _name_re():
-    """Wake/sleep words for a custom assistant name (Altron always works too)."""
+    """Wake/sleep words for the assistant's name (the old name "Altron" also still works)."""
     s = config.settings()
     names = [n for n in (s.get("ai_name"), s.get("ai_name_hi")) if n and n.strip().lower() != "altron"]
     if not names:
@@ -113,6 +113,11 @@ def _name_re():
         alts.append(re.escape(n))
         if re.fullmatch(r"[A-Za-z]+", n) and len(n) > 3:
             alts.append(r"\s?".join(re.escape(c) for c in n))   # "jar vis", "j a r v i s"
+        if re.fullmatch(r"[A-Za-z]+", n):
+            # Whisper doubles letters and swaps z/j/s: "Zoro" -> "Zorro", "Joro"
+            alts.append("".join(("[zjs]+" if c.lower() in "zj" else re.escape(c) + "+") for c in n))
+        if n.lower() in ("zoro", "zorro"):
+            alts.append("(?:ज\u093c?|\u095b)ो\u0930[ोों]+")       # जोरो, ज़ोरो, ज़ोरों
     return "(?:%s)" % "|".join(alts)
 
 

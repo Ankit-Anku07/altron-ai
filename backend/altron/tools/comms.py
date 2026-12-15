@@ -51,7 +51,7 @@ JSON.stringify(ps.slice(0, 5).map(p => ({name: p.name(),
 
 
 def find_contact(name):
-    """Altron's own contacts first, then the Mac's Contacts app (Mac only)."""
+    """Zoro's own contacts first, then the Mac's Contacts app (Mac only)."""
     key = name.strip().lower()
     mine = my_contacts()
     for n, info in mine.items():
@@ -73,7 +73,7 @@ def resolve_number(who):
     return c["name"], norm_phone(c["phones"][0])
 
 
-@tool("find_contact", "Look up a person's phone/email in Altron's contacts" + (" and the Mac's Contacts app." if osys.IS_MAC else "."),
+@tool("find_contact", "Look up a person's phone/email in Zoro's contacts" + (" and the Mac's Contacts app." if osys.IS_MAC else "."),
       {"name": S("Name or relation like 'Mom'")}, ["name"])
 def find_contact_tool(ctx, name):
     c = find_contact(name)
@@ -82,7 +82,7 @@ def find_contact_tool(ctx, name):
     return "%s: phones %s; emails %s" % (c["name"], ", ".join(c["phones"]) or "none", ", ".join(c["emails"]) or "none")
 
 
-@tool("save_contact", "Save or update a contact in Altron (e.g. 'Mom' with a number).",
+@tool("save_contact", "Save or update a contact in Zoro (e.g. 'Mom' with a number).",
       {"name": S("Name"), "phone": S("Phone number"), "email": S("Email (optional)"),
        "aliases": {"type": "array", "items": {"type": "string"}, "description": "Other names, e.g. ['Mummy','Maa']"}},
       ["name", "phone"])

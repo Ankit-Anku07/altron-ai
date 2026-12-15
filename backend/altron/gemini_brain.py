@@ -1,4 +1,4 @@
-"""Gemini brain (online): Google's Gemini with all of Altron's tools.
+"""Gemini brain (online): Google's Gemini with all of Zoro's tools.
 
 Key: GEMINI_API_KEY in backend/.env. Model: GEMINI_MODEL (default gemini-flash-latest).
 Gemini returns 'thoughtSignature' parts; the model's turn is stored and sent
@@ -215,7 +215,7 @@ def handle(text, ctx):
 
 
 def complete(system, prompt, images=None, search=False, temperature=0.7, timeout=300):
-    """Single call without Altron's tools (websites, commentary, research)."""
+    """Single call without Zoro's tools (websites, commentary, research)."""
     parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/jpeg",
                                                   "data": base64.standard_b64encode(i).decode()}} for i in (images or [])]
     body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": parts}],

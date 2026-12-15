@@ -15,7 +15,7 @@ DOMAINS = ("light", "switch", "fan", "climate", "media_player", "cover", "scene"
 def _ha():
     if not (config.HA_URL and config.HA_TOKEN):
         raise ToolError("Smart home isn't connected. Add HA_URL and HA_TOKEN for your Home Assistant to "
-                        "backend/.env and restart Altron.")
+                        "backend/.env and restart Zoro.")
     return {"Authorization": "Bearer " + config.HA_TOKEN}
 
 

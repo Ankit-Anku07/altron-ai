@@ -133,8 +133,8 @@ def brain_dir():
     d.mkdir(parents=True, exist_ok=True)
     about = d / "about-me.md"
     if not about.exists():
-        about.write_text("# About me\n\n(Write anything Altron should always know: your name, studies, goals,\n"
-                         "family, how you like answers. Altron reads this file at the start of every chat.)\n",
+        about.write_text("# About me\n\n(Write anything Zoro should always know: your name, studies, goals,\n"
+                         "family, how you like answers. Zoro reads this file at the start of every chat.)\n",
                          "utf-8")
     return d
 
@@ -144,7 +144,7 @@ def about_me():
         t = (brain_dir() / "about-me.md").read_text("utf-8")
     except OSError:
         return ""
-    return "" if "(Write anything Altron" in t else t[:4000]
+    return "" if "(Write anything Zoro" in t else t[:4000]
 
 
 @tool("search_notes", "Search the person's second-brain notes folder (Markdown files) for a topic.",

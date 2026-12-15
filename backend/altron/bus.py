@@ -136,7 +136,7 @@ def camera_frame(timeout=15):
         return None
 
 
-def speak(text, title="Altron"):
+def speak(text, title="Zoro"):
     """Say something even if nobody asked (alarms, background work)."""
     if has_ui():
         emit("speak", text=text)

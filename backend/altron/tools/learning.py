@@ -1,8 +1,8 @@
 """Getting better over time.
 
-1. Lessons: when the person corrects Altron (or taps 👎 and says what was wrong), a short rule is saved and
+1. Lessons: when the person corrects Zoro (or taps 👎 and says what was wrong), a short rule is saved and
    added to every future system prompt, so the same mistake isn't made twice.
-2. Self-improvement: Altron can write a change to its own code in a separate copy, test it, and show the
+2. Self-improvement: Zoro can write a change to its own code in a separate copy, test it, and show the
    person the exact changes. Nothing is applied until the person presses Apply in the app.
 """
 import datetime as dt
@@ -87,7 +87,7 @@ def forget_lesson(ctx, about):
 
 # ---- changing its own code -------------------------------------------------------------------
 
-@tool("improve_self", "Add a feature to yourself or fix a bug in your own code (Altron's source). Use it when the "
+@tool("improve_self", "Add a feature to yourself or fix a bug in your own code (Zoro's source). Use it when the "
       "person asks you to improve yourself, learn a new skill that needs code, or fix something about how you "
       "work. It runs in the background: writes the change in a separate copy, tests it, then shows the person "
       "the exact changes to approve. Nothing changes until they press Apply. Give a complete, specific request.",

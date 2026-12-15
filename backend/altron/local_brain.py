@@ -140,7 +140,7 @@ def _system():
             "hinglish": "Always reply in casual Hinglish in Roman letters (e.g. 'Haan yaar, ho gaya!'), never Devanagari."}.get(
         s["language"], "Reply in the same language the person used (Hindi in Devanagari, Hinglish, or English).")
     return ("You are " + config.ai_name() + ", a voice assistant running fully offline on the person's " + osys.MACHINE + ". You control it with "
-            "tools. " + config.owner_note() + " Style: %s%s\n%s\n\n"
+            "tools. " + config.owner_note() + config.gender_note() + " Style: %s%s\n%s\n\n"
             "Lessons the person taught you (always follow): %s\n"
             "If they correct you or say how to do it next time, add a learn_lesson action with one short rule.\n\n"
             "Answer ONLY with JSON: {\"actions\": [{\"tool\": name, \"args\": {...}}], \"reply\": text}.\n"

@@ -4,3 +4,12 @@ __pycache__/
 data/
 backend/.env
 .DS_Store
+
+# Keys and secrets never go to GitHub: everyone adds their own keys in Settings (saved to backend/.env)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*secret*
+*credential*

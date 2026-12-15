@@ -1,8 +1,8 @@
-"""Altron's local server. Only reachable from this computer.
+"""Zoro's local server. Only reachable from this computer.
 
 Security: binds to 127.0.0.1, checks the Host and Origin headers (stops other
 websites and DNS-rebinding tricks), and every API call needs a random token
-that is created at start-up and only placed inside Altron's own page.
+that is created at start-up and only placed inside Zoro's own page.
 """
 import asyncio
 import os
@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import azure, brain, bus, config, gemini_brain, kokoro, llm, local_brain, net, osys, openai_brain, sarvam, stt, studio, tools, tts
+from . import azure, brain, bus, config, gemini_brain, kokoro, llm, local_brain, net, nvidia_brain, osys, openai_brain, sarvam, stt, studio, tools, tts
 from .tools import comms, learning, memory as mem_tools, schedule
 from . import selfdev
 
@@ -24,7 +24,7 @@ TOKEN = secrets.token_urlsafe(24)
 ALLOWED_HOSTS = {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
 ALLOWED_ORIGINS = {"http://" + h for h in ALLOWED_HOSTS}
 
-app = FastAPI(title="Altron", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Zoro", docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.middleware("http")
@@ -71,6 +71,7 @@ def _state():
         "local": local_brain.status(),
         "gemini": gemini_brain.status(),
         "openai": openai_brain.status(),
+        "nvidia": nvidia_brain.status(),
         "active": brain.active_brain(),
         "online": net.online(),
         "stt_ready": stt.ready(),
@@ -111,6 +112,8 @@ def settings_update(changes: dict = Body(...)):
     if s["persona"] != before["persona"]:
         brain.note_for_next_turn("Persona switched to %s. From now on: %s" % (s["persona"], brain.PERSONA_STYLE[s["persona"]]))
         bus.emit("persona", persona=s["persona"])
+    if s["ai_gender"] != before["ai_gender"]:
+        brain.note_for_next_turn(config.gender_note().strip() or "Your character changed: use your usual (masculine) Hindi forms again.")
     if s["language"] != before["language"] or s["city"] != before["city"] or s["ai_name"] != before["ai_name"] \
             or s["uncensored"] != before["uncensored"]:
         brain.reset()   # these live in the system prompt, so start a fresh conversation
@@ -276,6 +279,24 @@ def openai_connect(payload: dict = Body(...)):
     except httpx.HTTPError as e:
         raise HTTPException(502, "Couldn't reach OpenAI: %s" % type(e).__name__)
     config.update_settings({"brain": "openai"})
+    brain.reset()
+    return _state()
+
+
+@app.post("/api/nvidia")
+def nvidia_connect(payload: dict = Body(...)):
+    """Save an NVIDIA key (checked with NVIDIA first) to backend/.env."""
+    if payload.get("disconnect"):
+        nvidia_brain.disconnect()
+        if config.settings().get("brain") == "nvidia":
+            config.update_settings({"brain": "auto"})
+        return _state()
+    try:
+        nvidia_brain.connect(str(payload.get("key", "")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "Couldn't reach NVIDIA: %s" % type(e).__name__)
     brain.reset()
     return _state()
 

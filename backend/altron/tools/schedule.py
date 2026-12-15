@@ -164,7 +164,7 @@ def _ics_event(title, t, minutes, location):
         return str(x).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
     fmt = "%Y%m%dT%H%M%S"
     end = t + dt.timedelta(minutes=minutes)
-    body = "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Altron//EN", "BEGIN:VEVENT",
+    body = "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Zoro//EN", "BEGIN:VEVENT",
                          "UID:%s@altron" % int(time.time() * 1000), "DTSTAMP:%s" % dt.datetime.now().strftime(fmt),
                          "DTSTART:%s" % t.strftime(fmt), "DTEND:%s" % end.strftime(fmt), "SUMMARY:%s" % esc(title),
                          "LOCATION:%s" % esc(location), "END:VEVENT", "END:VCALENDAR", ""])
@@ -189,7 +189,7 @@ def _fire(item):
     if bus.has_ui():
         bus.emit("alarm", kind=kind, text=msg, id=item["id"])
     else:
-        osys.notify("Altron", msg)
+        osys.notify("Zoro", msg)
         osys.say(msg)
 
 

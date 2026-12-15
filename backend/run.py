@@ -1,8 +1,8 @@
-"""Start Altron:  python run.py   then open http://127.0.0.1:8765
+"""Start Zoro:  python run.py   then open http://127.0.0.1:8765
 
 run.py watches over the real server (a child process):
-- exit code 3 means "restart me" (after Altron applies or undoes an update to its own code);
-- if Altron crashes within 40 seconds of a self-update, the update is undone (git revert) and the old
+- exit code 3 means "restart me" (after Zoro applies or undoes an update to its own code);
+- if Zoro crashes within 40 seconds of a self-update, the update is undone (git revert) and the old
   version starts again, so a bad change can't leave you without your assistant.
 """
 import json
@@ -56,7 +56,7 @@ def _roll_back():
         subprocess.run(["git", "revert", "--abort"], cwd=str(HERE.parent), capture_output=True)
     last.update(pending_check=False, undone=ok, rolled_back=ok)
     f.write_text(json.dumps(last, indent=2), "utf-8")
-    print("Altron: the last self-update wouldn't start, so it was %s." % ("undone" if ok else "NOT undone (git failed)"),
+    print("Zoro: the last self-update wouldn't start, so it was %s." % ("undone" if ok else "NOT undone (git failed)"),
           flush=True)
     return ok
 

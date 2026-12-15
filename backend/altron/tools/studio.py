@@ -25,7 +25,7 @@ PERSONAS = ["companion", "professional", "venom"]
       ["title", "steps"])
 def whiteboard(ctx, title, steps):
     if not bus.has_ui():
-        raise ToolError("The whiteboard needs the Altron window open.")
+        raise ToolError("The whiteboard needs the Zoro window open.")
     bus.emit("board", title=title, steps=steps)
     return ("The board is up and I'm narrating the %d steps out loud now. Don't repeat them; just add a "
             "one-line wrap-up or a question to check understanding." % len(steps))
@@ -43,7 +43,7 @@ def set_persona(ctx, persona):
     return "Switched to %s." % persona
 
 
-@tool("go_to_sleep", "Go to sleep (stop listening until the wake word 'Hey Altron'). Use for 'bye', 'so jao'.")
+@tool("go_to_sleep", "Go to sleep (stop listening until the person says the wake word, your name). Use for 'bye', 'so jao'.")
 def go_to_sleep(ctx):
     bus.emit("sleep")
     return "Sleeping. Say a short goodbye."

@@ -2,7 +2,7 @@
 
 risk:
   safe     - runs straight away
-  confirm  - Altron asks you (on screen and by voice) before it runs
+  confirm  - Zoro asks you (on screen and by voice) before it runs
   control  - needs "Screen control" switched on in settings
   shell    - needs "Terminal commands" switched on, and also asks every time
 """

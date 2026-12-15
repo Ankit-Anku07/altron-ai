@@ -1,10 +1,10 @@
-"""Altron changing its own code, safely.
+"""Zoro changing its own code, safely.
 
 1. start(request): a background job makes a separate copy of the code (a git worktree on its own branch),
    asks OpenCode to make the change there, and tests the copy: every Python file compiles, app.js parses,
    and a test server starts and answers. One automatic fix round if a test fails.
 2. The person sees the exact diff in the app and presses Apply or Discard. The AI can't apply anything.
-3. apply(): merges the branch and restarts Altron. If the new version crashes on start, run.py undoes the
+3. apply(): merges the branch and restarts Zoro. If the new version crashes on start, run.py undoes the
    commit (git revert) and starts the old version again.
 4. undo_last(): reverts the last applied update and restarts.
 
@@ -29,7 +29,7 @@ from . import bus, config, osys
 ROOT = config.PROJECT_DIR
 WORK = config.DATA_DIR / "selfdev"
 LAST = WORK / "last_update.json"          # read by run.py to undo an update that won't start
-RESTART_CODE = 3                          # run.py restarts Altron when it exits with this
+RESTART_CODE = 3                          # run.py restarts Zoro when it exits with this
 MAX_DIFF_LINES = 1500
 FORBIDDEN = re.compile(r"(^|/)(\.git|data|\.venv)(/|$)"           # git internals, the person's data, the venv
                        r"|(^|/)\.env(?!\.example$)[^/]*$"            # any .env file except the empty template
@@ -80,7 +80,7 @@ def ready_check():
     if not shutil.which("git"):
         return "git isn't installed."
     if not (ROOT / ".git").exists():
-        return "Altron's folder isn't a git repository, so changes couldn't be undone."
+        return "Zoro's folder isn't a git repository, so changes couldn't be undone."
     if not shutil.which("opencode"):
         return "OpenCode isn't installed (%s)." % ("brew install opencode" if osys.IS_MAC else "npm install -g opencode-ai")
     return None
@@ -104,7 +104,7 @@ def start(request):
 
 # ---- the background job ----------------------------------------------------------------------
 
-RULES = """You are improving Altron, a Hindi/English voice assistant (Python FastAPI backend in backend/altron,
+RULES = """You are improving Zoro, a Hindi/English voice assistant (Python FastAPI backend in backend/altron,
 browser UI in backend/static). Read README.md for the layout. Make the smallest clean change that does this:
 
 {request}
@@ -132,7 +132,7 @@ def _job(pid):
         _git("worktree", "add", "-b", branch, str(folder), base)
         ctx = bus.Ctx("job:self-" + pid)
         _update(pid, note="Writing the change")
-        summary, _, model = run_opencode(RULES.format(request=p["request"]), folder, ctx, "Altron self-improvement")
+        summary, _, model = run_opencode(RULES.format(request=p["request"]), folder, ctx, "Zoro self-improvement")
         for attempt in (1, 2):
             _update(pid, note="Testing the new version" + (" again" if attempt == 2 else ""))
             problem = _check(folder)
@@ -141,9 +141,9 @@ def _job(pid):
             if attempt == 2:
                 raise RuntimeError("The change didn't pass my tests: " + problem)
             _update(pid, note="A test failed, fixing it")
-            run_opencode("Your change to Altron fails this test. Fix it, keep the same goal, and follow the same "
+            run_opencode("Your change to Zoro fails this test. Fix it, keep the same goal, and follow the same "
                          "rules as before (no .env/data/.git, keep safety and Windows support).\n\n" + problem[-3000:],
-                         folder, ctx, "Altron self-improvement fix")
+                         folder, ctx, "Zoro self-improvement fix")
         _git("add", "-A", cwd=folder)
         files = [l for l in _git("diff", "--cached", "--name-only", cwd=folder).splitlines() if l]
         if not files:
@@ -155,8 +155,8 @@ def _job(pid):
         if diff.count("\n") > MAX_DIFF_LINES:
             raise RuntimeError("The change is too big to review safely (%d lines). Ask for something smaller."
                                % diff.count("\n"))
-        _git("-c", "user.name=Altron", "-c", "user.email=altron@localhost", "commit", "-q", "-m",
-             "Altron self-improvement: %s" % p["request"][:60], cwd=folder)
+        _git("-c", "user.name=Zoro", "-c", "user.email=altron@localhost", "commit", "-q", "-m",
+             "Zoro self-improvement: %s" % p["request"][:60], cwd=folder)
         commit = _git("rev-parse", "HEAD", cwd=folder)
         stat = _git("show", "--stat", "--format=", "HEAD", cwd=folder)
         _update(pid, state="ready", note=summary.strip()[:600], commit=commit, files=files, stat=stat,
@@ -266,11 +266,11 @@ def apply(pid):
     if not p or p["state"] != "ready":
         raise RuntimeError("That improvement isn't ready to apply.")
     if _git("status", "--porcelain", "--untracked-files=no"):
-        raise RuntimeError("Altron's code has changes that aren't committed yet. Commit or undo them first, so "
+        raise RuntimeError("Zoro's code has changes that aren't committed yet. Commit or undo them first, so "
                            "this update can be undone cleanly.")
     before = _git("rev-parse", "HEAD")
     try:
-        _git("merge", "--no-edit", "-m", "Apply Altron self-improvement %s" % pid, p["branch"])
+        _git("merge", "--no-edit", "-m", "Apply Zoro self-improvement %s" % pid, p["branch"])
     except RuntimeError as e:
         _git("merge", "--abort", check=False)
         raise RuntimeError("The change no longer fits the current code (%s). Ask me again." % str(e)[:160])
@@ -289,7 +289,7 @@ def undo_last():
     if not last.get("after") or last.get("undone"):
         raise RuntimeError("There's no applied update to undo.")
     if _git("status", "--porcelain", "--untracked-files=no"):
-        raise RuntimeError("Altron's code has uncommitted changes, so I won't undo automatically.")
+        raise RuntimeError("Zoro's code has uncommitted changes, so I won't undo automatically.")
     args = ["revert", "--no-edit"] + (["-m", "1"] if last.get("merge") else []) + [last["after"]]
     try:
         _git(*args)
@@ -305,7 +305,7 @@ def undo_last():
 
 
 def restart_soon(delay=1.5):
-    """Exit with RESTART_CODE; run.py starts Altron again. The page reloads by itself."""
+    """Exit with RESTART_CODE; run.py starts Zoro again. The page reloads by itself."""
     bus.emit("restarting")
 
     def go():

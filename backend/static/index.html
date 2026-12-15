@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Altron</title>
+<title>Zoro</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='26' fill='%235eead4'/><circle cx='32' cy='32' r='12' fill='%2305070d'/></svg>">
 <link rel="stylesheet" href="/static/style.css">
 <script>window.ALTRON_TOKEN = "__ALTRON_TOKEN__";</script>
@@ -51,7 +51,7 @@
     <header class="topbar">
       <div class="tb-left">
         <button class="sb-icon mobile-only" id="sbOpen" aria-label="Open menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-        <span class="brand"><span class="logo-mark" aria-hidden="true"><span class="logo"></span></span><span class="brand-name ai-name">Altron</span></span>
+        <span class="brand"><span class="logo-mark" aria-hidden="true"><span class="logo"></span></span><span class="brand-name ai-name">Zoro</span></span>
         <span class="pill" id="brainPill" title="Brain status">…</span>
         <button type="button" class="pill unc-pill" id="uncPill" hidden title="Uncensored mode is on. Click to turn it off.">18+ Uncensored</button>
         <button type="button" class="pill vmeter" id="voiceMeter" hidden></button>
@@ -100,17 +100,17 @@
         <div class="heard" id="heard"></div>
       </div>
       <form class="input-card" id="askForm" autocomplete="off">
-        <input id="askInput" placeholder="Ask Altron" aria-label="Type a command">
+        <input id="askInput" placeholder="Ask Zoro" aria-label="Type a command">
         <div class="input-tools">
           <div class="tools-left">
-            <button type="button" class="wake-toggle" id="wakeBtn" aria-pressed="false" title="Always listen for “Altron”">
-              <span class="sw"></span><span class="wake-label">Wake: <span class="ai-name">Altron</span></span>
+            <button type="button" class="wake-toggle" id="wakeBtn" aria-pressed="false" title="Always listen for “Zoro”">
+              <span class="sw"></span><span class="wake-label">Wake: <span class="ai-name">Zoro</span></span>
             </button>
-            <button type="button" class="tool-btn mute-btn" id="muteBtn" aria-pressed="false" title="Mute Altron's voice (M)" aria-label="Mute">
+            <button type="button" class="tool-btn mute-btn" id="muteBtn" aria-pressed="false" title="Mute Zoro's voice (M)" aria-label="Mute">
         <svg class="on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
         <svg class="off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></svg>
       </button>
-            <button type="button" class="tool-btn mute-btn micoff-btn" id="micOffBtn" aria-pressed="false" title="Mute the microphone so Altron can't listen (N)" aria-label="Mute microphone">
+            <button type="button" class="tool-btn mute-btn micoff-btn" id="micOffBtn" aria-pressed="false" title="Mute the microphone so Zoro can't listen (N)" aria-label="Mute microphone">
         <svg class="on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
         <svg class="off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 9.3V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5 2.2M5 11a7 7 0 0 0 11.6 5.3M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/></svg>
       </button>
@@ -127,7 +127,7 @@
         </div>
       </form>
       <div class="chips" id="chips"></div>
-      <div class="hint"><span class="ai-name">Altron</span> can make mistakes, so double-check important things · <kbd>Space</kbd> talk · <kbd>Esc</kbd> stop · <kbd>M</kbd> mute · <kbd>N</kbd> mic off · <kbd>F</kbd> face · <kbd>H</kbd> hologram</div>
+      <div class="hint"><span class="ai-name">Zoro</span> can make mistakes, so double-check important things · <kbd>Space</kbd> talk · <kbd>Esc</kbd> stop · <kbd>M</kbd> mute · <kbd>N</kbd> mic off · <kbd>F</kbd> face · <kbd>H</kbd> hologram</div>
     </div>
   </main>
 </div>
@@ -137,7 +137,7 @@
 <div class="overlay" id="hello" hidden>
   <form class="dialog hello" id="helloForm">
     <div class="dialog-kicker">Welcome</div>
-    <div class="dialog-text">Hi, I'm <span class="ai-name">Altron</span>. What should I call you?</div>
+    <div class="dialog-text">Hi, I'm <span class="ai-name">Zoro</span>. What should I call you?</div>
     <input id="helloName" maxlength="40" placeholder="Your name" aria-label="Your name" autocomplete="given-name">
     <div class="dialog-sub">I'll greet you by name and remember it. Everything stays on this laptop.</div>
     <div class="dialog-actions"><button type="button" class="btn ghost" id="helloSkip">Skip</button><button class="btn primary">Continue</button></div>
@@ -149,7 +149,7 @@
 <!-- confirm -->
 <div class="overlay" id="confirmBox" hidden>
   <div class="dialog" role="alertdialog" aria-labelledby="confirmText">
-    <div class="dialog-kicker"><span class="ai-name">Altron</span> wants to</div>
+    <div class="dialog-kicker"><span class="ai-name">Zoro</span> wants to</div>
     <div class="dialog-text" id="confirmText"></div>
     <div class="dialog-sub">Say “yes / haan” or “no / nahi”, or click.</div>
     <div class="dialog-actions">
@@ -190,7 +190,7 @@
 
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="other-tab" id="otherTab" hidden>
-  <div><b><span class="ai-name">Altron</span> is active in another tab.</b><span>This tab stays quiet so you don't hear everything twice.</span></div>
+  <div><b><span class="ai-name">Zoro</span> is active in another tab.</b><span>This tab stays quiet so you don't hear everything twice.</span></div>
   <button class="btn" id="otherTabBtn">Use here</button>
 </div>
 <video id="cam" playsinline muted hidden></video>

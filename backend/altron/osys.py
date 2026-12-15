@@ -1,6 +1,6 @@
 """One place for everything that talks to the operating system: macOS, Windows and Linux.
 
-The rest of Altron calls these helpers and never runs `open`, `osascript`, PowerShell or `xdg-open`
+The rest of Zoro calls these helpers and never runs `open`, `osascript`, PowerShell or `xdg-open`
 itself. Things only one system can do (iMessage, the Mac notification database) raise Unsupported
 with a short reason the assistant can say out loud.
 """
@@ -404,7 +404,7 @@ def screenshot(path):
 
 
 SCREEN_HELP = ("macOS blocked the screenshot. Allow Screen Recording for your Terminal in System Settings > "
-               "Privacy & Security, then restart Altron." if IS_MAC else
+               "Privacy & Security, then restart Zoro." if IS_MAC else
                "Couldn't take a screenshot on this computer.")
 
 
@@ -550,7 +550,7 @@ def set_wifi(on):
         try:
             return run(["netsh", "interface", "set", "interface", "name=Wi-Fi", "admin=%s" % ("enabled" if on else "disabled")])
         except RuntimeError:
-            raise RuntimeError("Windows only lets an administrator switch Wi-Fi from a program. Start Altron "
+            raise RuntimeError("Windows only lets an administrator switch Wi-Fi from a program. Start Zoro "
                                "as administrator, or use the Wi-Fi button in the taskbar.")
     return run(["nmcli", "radio", "wifi", "on" if on else "off"])
 

@@ -49,7 +49,7 @@ def image_block(jpeg):
 def _need_control():
     if not config.settings().get("allow_screen_control"):
         raise ToolError("Screen control is switched off. Ask the person to turn on 'Screen control' "
-                        "in Altron's settings (gear icon) first.")
+                        "in Zoro's settings (gear icon) first.")
 
 
 @tool("look_at_screen", "Take a screenshot of the whole screen so you can see it. Use it to read the "
@@ -66,7 +66,7 @@ def look_through_camera(ctx):
     ctx.status("Looking through the camera")
     jpeg = bus.camera_frame()
     if not jpeg:
-        raise ToolError("Couldn't get a camera picture. The Altron window must be open and camera access allowed.")
+        raise ToolError("Couldn't get a camera picture. The Zoro window must be open and camera access allowed.")
     return [image_block(jpeg), {"type": "text", "text": "Camera photo."}]
 
 

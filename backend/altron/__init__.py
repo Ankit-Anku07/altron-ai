@@ -1,1 +1,1 @@
-"""Altron - a voice assistant for your Mac."""
+"""Zoro - a voice assistant for your Mac."""

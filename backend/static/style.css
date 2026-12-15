@@ -1,4 +1,4 @@
-/* Altron — Gemini-style layout: collapsible sidebar, greeting screen, centred chat, rounded composer.
+/* Zoro — Gemini-style layout: collapsible sidebar, greeting screen, centred chat, rounded composer.
    Persona sets the accent colours. */
 :root {
   --bg: #0f1014;
@@ -463,3 +463,5 @@ body.micoff #teleWake i { background: var(--bad); }
 .diff .add { color: var(--good); background: rgba(52,211,153,.08); display: inline-block; min-width: 100%; }
 .diff .del { color: var(--bad); background: rgba(248,113,113,.08); display: inline-block; min-width: 100%; }
 .diff .hd { color: var(--accent-2); }
+
+.voice-pick .btn { white-space: nowrap; }

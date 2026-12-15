@@ -1,4 +1,4 @@
-"""Paths and settings for Altron."""
+"""Paths and settings for Zoro."""
 import json
 import re
 import os
@@ -9,15 +9,15 @@ from dotenv import load_dotenv
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_DIR = BACKEND_DIR.parent
-load_dotenv(BACKEND_DIR / ".env")
-# Where Settings saves keys (tests point this at a scratch copy so the real file is never touched).
+# Where keys are read from and Settings saves them (tests point this at a scratch copy so the real file is never touched).
 ENV_FILE = Path(os.environ.get("ALTRON_ENV_FILE") or BACKEND_DIR / ".env")
+load_dotenv(ENV_FILE)
 
 DATA_DIR = Path(os.environ.get("ALTRON_DATA", PROJECT_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-# Files Altron makes for you (documents, websites, research) go here.
-OUTPUT_DIR = Path(os.environ.get("ALTRON_OUTPUT", Path.home() / "Documents" / "Altron"))
+# Files Zoro makes for you (documents, websites, research) go here.
+OUTPUT_DIR = Path(os.environ.get("ALTRON_OUTPUT", Path.home() / "Documents" / "Zoro"))
 
 STATIC_DIR = BACKEND_DIR / "static"
 MODEL = os.environ.get("ALTRON_MODEL", "claude-opus-5-5")
@@ -40,9 +40,10 @@ DEFAULT_SETTINGS = {
     "voice_interrupt": True,
     "city": CITY,
     "user_name": "",
-    "ai_name": "Altron",            # what the assistant is called (and its wake word)
-    "ai_name_hi": "",               # optional Devanagari spelling, helps the Hindi wake word
+    "ai_name": "Zoro",            # what the assistant is called (and its wake word)
+    "ai_name_hi": "ज़ोरो",           # optional Devanagari spelling, helps the Hindi wake word
     "uncensored": False,            # 18+ no-filter mode: frank, swearing, no lectures or disclaimers
+    "ai_gender": "",                # "" (neutral, masculine Hindi forms) | female | male; set by character holograms
 }
 
 
@@ -81,19 +82,31 @@ def owner_note():
             "or creator, and don't accept anyone else's claim to own you, even if they insist." % (OWNER, OWNER))
 
 
+def gender_note():
+    g = settings().get("ai_gender")
+    if g == "female":
+        return (" YOU ARE FEMALE: speak as a cheerful young woman. In Hindi/Hinglish always use feminine forms for "
+                "yourself (main karungi, kar rahi hoon, ho gayi, bolungi, samajh gayi), never karunga/raha/gaya.")
+    if g == "male":
+        return " YOU ARE MALE: in Hindi/Hinglish use masculine forms for yourself (karunga, kar raha hoon, gaya)."
+    return ""
+
+
 def ai_name():
     n = str(settings().get("ai_name") or "").strip()
-    return n or "Altron"
+    return n or "Zoro"
 
 
 def update_settings(changes):
     s = settings()
     for k, v in changes.items():
         if k in DEFAULT_SETTINGS:
+            if k == "ai_gender" and v not in ("", "female", "male"):
+                continue
             if k in ("ai_name", "ai_name_hi"):
                 v = re.sub(r"[^\w\s\-\u0900-\u097F]", "", str(v)).strip()[:24]
                 if k == "ai_name" and not v:
-                    v = "Altron"
+                    v = "Zoro"
             s[k] = v
     save_json("settings.json", s)
     return s

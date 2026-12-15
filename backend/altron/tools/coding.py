@@ -70,7 +70,9 @@ def write_files(folder, files):
 def build_website(ctx, name, brief):
     from .. import brain, gemini_brain
     use = brain.active_brain()
-    if use not in ("claude", "gemini"):
+    online_chat = use == "gemini" or use in brain.CHAT_BRAINS
+    complete = gemini_brain.complete if use == "gemini" else brain.CHAT_BRAINS[use].complete if online_chat else None
+    if use != "claude" and not online_chat:
         # No online brain: hand it to OpenCode running on the local model.
         f = _project_folder(name, "")
         jid = brain.start_opencode_job("Build a complete static website (index.html, style.css, script.js) in "
@@ -81,8 +83,8 @@ def build_website(ctx, name, brief):
     folder.mkdir(parents=True, exist_ok=True)
     ctx.status("Writing the website")
     msgs = [{"role": "user", "content": "Build this website:\n" + brief}]
-    if use == "gemini":
-        text = gemini_brain.complete(SITE_SYSTEM, "Build this website:\n" + brief, temperature=0.6, timeout=600)
+    if online_chat:
+        text = complete(SITE_SYSTEM, "Build this website:\n" + brief, temperature=0.6, timeout=600)
     else:
         msg = llm.stream_final(system=SITE_SYSTEM, max_tokens=48000, messages=msgs,
                                output_config={"effort": "medium"})
@@ -98,10 +100,10 @@ def build_website(ctx, name, brief):
         ctx.status("Fixing %d problem(s), round %d" % (len(problems), rounds))
         fix = ("I tested it and found these problems:\n- " + "\n- ".join(problems)
                + "\nFix them. Output only the files that change, in the same format.")
-        if use == "gemini":
+        if online_chat:
             current = "\n".join("=== FILE: %s ===\n%s" % (p.relative_to(folder), p.read_text("utf-8", errors="ignore"))
                                 for p in sorted(folder.rglob("*")) if p.is_file() and p.suffix in (".html", ".css", ".js"))
-            text = gemini_brain.complete(SITE_SYSTEM, "Here is the site:\n" + current + "\n\n" + fix, temperature=0.3,
+            text = complete(SITE_SYSTEM, "Here is the site:\n" + current + "\n\n" + fix, temperature=0.3,
                                          timeout=600)
         else:
             msgs += [{"role": "assistant", "content": msg.content}, {"role": "user", "content": fix}]
@@ -140,7 +142,7 @@ def github_push(ctx, folder, repo, public=False):
     if not (f / ".git").exists():
         subprocess.run(["git", "init", "-b", "main"], cwd=f, capture_output=True)
     subprocess.run(["git", "add", "-A"], cwd=f, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "Built with Altron"], cwd=f, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "Built with Zoro"], cwd=f, capture_output=True)
     p = subprocess.run(["gh", "repo", "create", repo, "--public" if public else "--private",
                         "--source", ".", "--push"], cwd=f, capture_output=True, text=True, timeout=180)
     if p.returncode != 0:
@@ -230,7 +232,7 @@ def _summarise_events(lines):
     return texts, tools_used
 
 
-def run_opencode(task, folder, ctx, title="Altron job"):
+def run_opencode(task, folder, ctx, title="Zoro job"):
     """Run OpenCode on a task. Small local models can loop, so repeated edits and step counts are capped."""
     import json as _json
     import time as _t

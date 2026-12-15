@@ -1,15 +1,17 @@
-# Altron: a voice assistant for your Mac or Windows PC
+# Zoro: a voice assistant for your Mac or Windows PC
 
-Talk to your laptop in Hindi, English or Hinglish. Altron wakes when you say its name ("Altron", "Hey" is optional) and can see your screen. It
+Talk to your laptop in Hindi, English or Hinglish. Zoro wakes when you say its name ("Zoro", "Hey" is optional) and can see your screen. It
 opens apps, plays music, sets alarms, sends WhatsApp messages, makes calls through your phone, writes Word/Excel/PPT/PDF
 files, builds websites, teaches on a whiteboard and remembers what matters to you.
 
-It has four brains, and it works **fully offline** too:
+It has six brains, and it works **fully offline** too:
 
 | Brain | When | What it can do |
 |---|---|---|
 | **Claude** (online) | Claude is set up and the internet is on | Everything: screen vision, web search, deep research, websites, whiteboard, long tasks |
 | **Gemini** (online) | Gemini key in `backend/.env`, internet on, Claude not set up | Talking and every laptop action, screen and camera vision, research, websites, live commentary |
+| **NVIDIA** (online, free credits) | NVIDIA key added, internet on, Claude and Gemini not available | Talking and every laptop action, screen vision, websites, live commentary |
+| **ChatGPT** (online, paid) | OpenAI key added, internet on, the brains above not available | Talking and every laptop action, screen vision, websites, live commentary |
 | **Local AI** (offline) | Ollama is running with `qwen2.5:3b` | Chat and general questions, plus about 45 laptop actions, all on your laptop |
 | **Basics** (offline) | Nothing else is available | Instant commands: apps, music, volume, alarms, timers, reminders, memory, calls, WhatsApp |
 
@@ -68,7 +70,8 @@ python -m altron.kokoro
 On Windows, if PowerShell refuses to run `activate`, run this once:
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-Keys go in `backend/.env` (copy `backend/.env.example`), or paste them in **Settings** inside Altron.
+**No API keys come with this project: use your own.** Paste them in **Settings** inside Zoro, or put them in
+`backend/.env` (copy `backend/.env.example`). That file stays on your computer: git ignores it, so it is never uploaded.
 
 ### Connect a brain
 
@@ -76,16 +79,20 @@ Keys go in `backend/.env` (copy `backend/.env.example`), or paste them in **Sett
   If Claude Code warns that its own `/login` is expiring, run `/login` there first.
 - **Gemini (online):** put `GEMINI_API_KEY=...` in `backend/.env` (a free key from https://aistudio.google.com/apikey).
   The free tier allows about 20 requests a day per model. Each command uses 1–3 requests, so when
-  `gemini-flash-latest` runs out, Altron moves to `gemini-flash-lite-latest`, and then to the local brain.
-- **Local AI (offline):** install Ollama (`brew install ollama` on a Mac, or the installer from https://ollama.com on Windows), then `ollama pull qwen2.5:3b`. Altron starts Ollama itself if it isn't running.
+  `gemini-flash-latest` runs out, Zoro moves to `gemini-flash-lite-latest`, and then to the local brain.
+- **NVIDIA (online, free credits):** sign in at https://build.nvidia.com, open any model, press "Get API Key", then paste
+  the key (`nvapi-...`) in **Settings → Brain → NVIDIA**. Zoro checks it and picks a fast model that uses tools well
+  (`nemotron-3.5-super-vl`, which can also see the screen), with `minimax-m3.1-flash` as a backup if that model is down.
+- **ChatGPT (online, paid):** add credit at platform.openai.com, create an API key, and paste it in **Settings → Brain → ChatGPT**.
+- **Local AI (offline):** install Ollama (`brew install ollama` on a Mac, or the installer from https://ollama.com on Windows), then `ollama pull qwen2.5:3b`. Zoro starts Ollama itself if it isn't running.
   So it can see your screen offline as well: `ollama pull moondream` and set `ALTRON_LOCAL_VISION=moondream` in `backend/.env`.
 - **Coding agent (OpenCode):** `brew install opencode` (Mac) or `npm install -g opencode-ai` (Windows). "Code a todo app" or "Build a website for my cafe" asks you first,
   then runs OpenCode in the background and opens the result when it finishes. Online it uses OpenCode's free default model
-  (about 15 s for a simple page). Offline it runs on Ollama through a profile Altron creates, `altron-coder` (qwen2.5:3b with a
+  (about 15 s for a simple page). Offline it runs on Ollama through a profile Zoro creates, `altron-coder` (qwen2.5:3b with a
   16k context), which took about 2 minutes on a simple page. A 3B model is slow and weak at bigger projects: for better offline
   code run `ollama pull qwen2.5-coder:7b` and set `OPENCODE_OFFLINE_MODEL=ollama/qwen2.5-coder:7b`. If the model keeps repeating
-  the same edit, Altron stops it and lists the files it wrote.
-- Choose which brain to use in **Settings → Which brain**: Auto (Claude → Gemini → Local → Basics), Claude, Gemini or Local only.
+  the same edit, Zoro stops it and lists the files it wrote.
+- Choose which brain to use in **Settings → Which brain**: Auto (Claude → Gemini → NVIDIA → ChatGPT → Local → Basics), or one brain only.
 
 ### More voices
 
@@ -95,7 +102,7 @@ Keys go in `backend/.env` (copy `backend/.env.example`), or paste them in **Sett
   works too: drop its `.onnx` and `.onnx.json` into `data/voices`.
 - **Kokoro voices (offline, the default):** `python -m altron.kokoro` in `backend/` downloads them once.
 - **Mac voices:** System Settings → Accessibility → Spoken Content → System Voice → Manage Voices → Hindi (Kiyara, Lekha,
-  Enhanced/Premium versions). Reload Altron's page afterwards.
+  Enhanced/Premium versions). Reload Zoro's page afterwards.
 
 ### Mac and Windows differences
 
@@ -105,29 +112,29 @@ Keys go in `backend/.env` (copy `backend/.env.example`), or paste them in **Sett
 | Volume, mute, media keys | Yes | Yes |
 | Brightness | Yes | Laptop screens only (external monitors don't allow it) |
 | Battery, lock, sleep, restart, shut down, dark mode | Yes | Yes |
-| Wi-Fi on/off | Yes | Only if Altron runs as administrator |
+| Wi-Fi on/off | Yes | Only if Zoro runs as administrator |
 | Screen vision, clicking, typing, scrolling | Yes | Yes (shortcuts: `cmd` becomes Ctrl, `opt` becomes Alt) |
 | WhatsApp messages | Desktop app | Desktop app |
 | Calls | iPhone / FaceTime | Phone Link (`tel:` links) |
 | SMS / iMessage | Yes | No, use WhatsApp |
 | Email | Mail opens a filled-in draft | Your default mail app opens a filled-in draft |
 | Calendar events | Added to Calendar | Opens an `.ics` file in Outlook/Calendar, press Save |
-| Contacts | Altron's own plus the Mac Contacts app | Altron's own (say "Save Mom's number as …") |
+| Contacts | Zoro's own plus the Mac Contacts app | Zoro's own (say "Save Mom's number as …") |
 | Reading notifications aloud | Yes (Full Disk Access) | No |
 | Finding files | Spotlight (names and content) | File names in your home folder |
 | Offline voices | Kokoro, Piper, Mac voices | Kokoro, Piper, Windows voices |
 | Terminal commands | zsh | PowerShell |
 
 Windows asks for the microphone in the browser, and Windows Defender Firewall may ask about Python the first time.
-Altron only listens on `127.0.0.1`, so choosing **Cancel** there is fine.
+Zoro only listens on `127.0.0.1`, so choosing **Cancel** there is fine.
 
 ### macOS permissions
 
-The first time each feature is used, macOS asks for permission for the app you started Altron from (Terminal or VS Code):
+The first time each feature is used, macOS asks for permission for the app you started Zoro from (Terminal or VS Code):
 
 | Permission | Needed for |
 |---|---|
-| Microphone (browser asks) | Talking to Altron |
+| Microphone (browser asks) | Talking to Zoro |
 | Screen Recording | "Look at my screen", live commentary |
 | Accessibility | Clicking, typing, scrolling, pressing Enter in WhatsApp |
 | Automation | WhatsApp, Messages, Mail, Calendar, System Events |
@@ -138,9 +145,9 @@ On a Mac, calls and SMS go through your **iPhone** (same Apple ID, with "Calls o
 
 ## How to talk to it
 
-- **Tap the mic**, **hold Space**, or switch on **Wake** and just say **"Altron"** (always listening for its name, on the laptop).
+- **Tap the mic**, **hold Space**, or switch on **Wake** and just say **"Zoro"** (always listening for its name, on the laptop).
 - Talk over it and it stops to listen. **Esc** stops everything.
-- "Bye Altron" or "so jao" puts it to sleep.
+- "Bye Zoro" or "so jao" puts it to sleep.
 - The first time you open it, it asks your name. After that it greets you when the page opens.
 - **F** (or the face button) switches to face mode: just the orb and captions, full screen. **Esc** leaves face mode.
 
@@ -162,11 +169,11 @@ Things to try:
   requests from other websites are refused.
 - **Screen control** and **Terminal commands** are off until you switch them on in Settings.
 - Sending messages, calls, deploys, Wi-Fi, power and terminal commands always ask you first, on screen and by voice.
-- Text Altron reads on screens, web pages and files is treated as content, never as instructions.
+- Text Zoro reads on screens, web pages and files is treated as content, never as instructions.
 
 ## Where things are saved
 
-- Your files: `~/Documents/Altron` (Documents, Research, sites, and **Brain**, your notes folder. Altron reads
+- Your files: `~/Documents/Zoro` (Documents, Research, sites, and **Brain**, your notes folder. Zoro reads
   `Brain/about-me.md` at the start of every chat.)
 - Memory, routines, contacts and alarms: `altron-ai/data/` (JSON files, kept out of git).
 

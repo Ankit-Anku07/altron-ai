@@ -150,7 +150,7 @@ def read_notifications(ctx, limit=8):
         con.close()
     except sqlite3.Error:
         raise ToolError("macOS blocked reading notifications. Give your Terminal (or the app running "
-                        "Altron) Full Disk Access in System Settings > Privacy & Security, then restart Altron.")
+                        "Zoro) Full Disk Access in System Settings > Privacy & Security, then restart Zoro.")
     out = []
     for ident, blob in rows:
         try:
