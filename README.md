@@ -182,10 +182,11 @@ when to use it) and the steps. Zoro sees the list in every chat and follows a sk
 
 ## Themes
 
-Settings → Display → Theme: Aurora, Galaxy, Liquid (Iridescence) or Classic glow. The animated backgrounds are
+Settings → Display → Theme: Aurora, Galaxy, Liquid (Iridescence), Light Tunnel, Lightning, Light Rays, Molten Metal
+or Classic glow. The animated backgrounds are
 ported from [React Bits](https://github.com/DavidHDev/react-bits) by David Haz (MIT + Commons Clause, see
 `backend/static/vendor/react-bits.LICENSE`). **Auto-hide** (same place) folds the sidebar into a rail and fades the
-top bar when you leave the screen alone.
+top bar when you leave the screen alone. **Hologram** (same place) hides the hologram for a cleaner screen.
 
 ## Safety
 

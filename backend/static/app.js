@@ -290,14 +290,20 @@
   // and the top bar's extras fade out when you leave the screen alone. The menu button pins the sidebar open.
   let screenAutoHide = localStorage.getItem("zoro_autohide") !== "0";
   // ---- themes (themes.js): animated backgrounds ported from React Bits
+  const THEME_NAMES = { classic: "Classic glow", aurora: "Aurora", galaxy: "Galaxy", liquid: "Liquid (Iridescence)",
+                       tunnel: "Light Tunnel ⚡ motion", lightning: "Lightning ⚡ motion", rays: "Light Rays", molten: "Molten Metal" };
   let themeName = localStorage.getItem("zoro_theme") || "aurora";
   function applyTheme(name, say) {
     const ok = window.setZoroTheme ? window.setZoroTheme(name) : false;
     themeName = ok ? name : "classic";
     localStorage.setItem("zoro_theme", themeName);
-    if (say) toast(ok ? "Theme: " + ({ classic: "Classic glow", aurora: "Aurora", galaxy: "Galaxy", liquid: "Liquid" }[themeName] || themeName) : "This browser can't show animated themes, so Classic is on");
+    if (say) toast(ok ? "Theme: " + (THEME_NAMES[themeName] || themeName) : "This browser can't show animated themes, so Classic is on");
   }
   applyTheme(themeName);
+  // the hologram can be switched off (Settings → Display); it stops drawing too, to save battery
+  let holoOn = localStorage.getItem("zoro_holo") !== "0";
+  function setHolo3d(on) { holoOn = on; localStorage.setItem("zoro_holo", on ? "1" : "0"); document.body.classList.toggle("no-holo", !on); }
+  setHolo3d(holoOn);
   function setSidebar(pinned) {
     document.body.classList.toggle("sb-auto", !pinned);
     document.body.classList.remove("sb-collapsed");
@@ -558,9 +564,11 @@
     $("#drawerBody").innerHTML = `
       <div class="sec-title">Display</div>
       <div class="row"><div class="l"><b>Theme</b><small>The animated background. Colours follow the personality (Companion, Professional, Venom).</small></div>
-        <select id="themeSel">${(window.ZORO_THEMES || ["classic"]).map((t) => `<option value="${t}" ${t === themeName ? "selected" : ""}>${{ classic: "Classic glow", aurora: "Aurora", galaxy: "Galaxy", liquid: "Liquid (Iridescence)" }[t] || t}</option>`).join("")}</select></div>
+        <select id="themeSel">${(window.ZORO_THEMES || ["classic"]).map((t) => `<option value="${t}" ${t === themeName ? "selected" : ""}>${THEME_NAMES[t] || t}</option>`).join("")}</select></div>
       <div class="row"><div class="l"><b>Auto-hide</b><small>The menu opens when you point at it, and the top bar fades when you leave the screen alone.</small></div>
         <label class="switch"><input type="checkbox" id="autoHideSw" ${screenAutoHide ? "checked" : ""} aria-label="Auto-hide"><span></span></label></div>
+      <div class="row"><div class="l"><b>Hologram</b><small>Show the animated hologram. Turn it off for a cleaner screen with just the theme.</small></div>
+        <label class="switch"><input type="checkbox" id="holoSw" ${holoOn ? "checked" : ""} aria-label="Hologram"><span></span></label></div>
       <div class="sec-title">Abilities</div>
       ${sw("allow_screen_control", "Screen control", "Lets " + AI() + " click, type and scroll in other apps. Needs Accessibility permission.")}
       ${sw("allow_shell", "Terminal commands", "Lets " + AI() + " run commands. It still asks before every one.", true)}
@@ -612,6 +620,7 @@
     const t = e.target;
     if (t.id === "azKey" || t.id === "azRegion" || t.id === "oaKey" || t.id === "svKey" || t.id === "svBal" || t.id === "sdReq") return;
     if (t.id === "themeSel") { applyTheme(t.value, true); return; }
+    if (t.id === "holoSw") { setHolo3d(t.checked); toast(t.checked ? "Hologram on" : "Hologram off"); return; }
     if (t.id === "autoHideSw") { setAutoHide(t.checked); toast(t.checked ? "Auto-hide on" : "Auto-hide off"); return; }
     if (t.id === "ttsSel") { ttsEngine = t.value; localStorage.setItem("altron_tts", ttsEngine); return; }
     if (t.id === "voiceEn" || t.id === "voiceHi") {
@@ -2041,6 +2050,7 @@
   });
 
   function frame(now) {
+    if (document.body.classList.contains("no-holo") && !document.body.classList.contains("face")) { requestAnimationFrame(frame); return; }
     const t = (now - t0) / 1000;
     if (document.body.dataset.persona !== lastPersona) { lastPersona = document.body.dataset.persona; loadColors() }
     fit();

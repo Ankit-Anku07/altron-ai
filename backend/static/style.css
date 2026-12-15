@@ -728,3 +728,7 @@ body:not([data-theme="classic"]) .input-card { background: rgba(27, 28, 33, .72)
 body.idle.sb-auto:not([data-theme="classic"]) .sidebar:not(:hover) { background: transparent; backdrop-filter: none; }
 
 .main:has(.composer:focus-within) .greet-sub { opacity: 0; }
+
+/* hologram switched off (Settings → Display → Hologram) */
+body.no-holo:not(.face) .hero-orb, body.no-holo:not(.face) .mini-orb { display: none !important; }
+body.no-holo:not(.face) .hero { justify-content: center; }
